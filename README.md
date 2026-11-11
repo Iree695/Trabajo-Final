@@ -1,6 +1,6 @@
 # PracticeMate · Gemelo digital de piano
 
-Primera etapa del proyecto. La aplicación muestra un teclado de 88 teclas, de La0 a Do8, que se ilumina al recibir notas MIDI. La velocidad MIDI modula la intensidad del resaltado. El modo demo anima notas y acordes sin necesidad de conectar un instrumento. La interfaz y la demo son visuales.
+El modo libre muestra un teclado de 88 teclas, de La0 a Do8, que se ilumina al recibir notas MIDI. La velocidad MIDI modula la intensidad del resaltado. Puedes grabar una interpretación, guardarla como archivo MIDI y reproducirla en el teclado virtual. La demo permite recorrer ese mismo flujo sin conectar un instrumento. La reproducción es visual.
 
 ## Ejecutar en Windows
 
@@ -42,8 +42,17 @@ Si el puerto no aparece, revisa el cable y prueba una conexión USB directa. Con
 | Semana | Entrega | Comprobación |
 | --- | --- | --- |
 | 1 | Gemelo PySide6, selección de puerto, entrada MIDI en directo y demo visual | Comparar las teclas virtuales con notas y acordes del Yamaha |
-| 2 | Grabar sesiones en archivos `.mid` y reproducirlas en el teclado virtual | Guardar y reabrir una interpretación corta conservando el orden, las duraciones y los acordes |
+| 2 | Grabación y reproducción visual de sesiones `.mid` en modo libre | Guardar y reabrir una interpretación corta conservando el orden, las duraciones y los acordes |
 | 3 | PracticeMate con una pieza de referencia en MIDI y comparación de notas y ritmo | Tocar un fragmento corto introduciendo una nota errónea, una omitida y un retraso para comprobar su detección |
 | 4 | Mostrar errores por compás, sugerir fragmentos o tempo de práctica y guardar el historial | Repetir una pieza después del feedback y comparar dos sesiones |
 
-Para la semana 2, conecta el grabador a `PianoSession.event_received` en `piano_twin/session.py`. Tanto la demo como el puerto USB entregan un `MidiEvent` con mensaje inmutable y marca monotónica en nanosegundos. Calcula los intervalos a partir de esa marca y conviértelos a ticks al guardar el MIDI. Al detener la grabación, cierra las notas que sigan activas. Para la reproducción, programa los eventos del archivo como una tercera fuente de la sesión, siguiendo el patrón de `piano_twin/demo.py`. Para la semana 3, usa los mensajes de la sesión y la referencia para comparar las ejecuciones fuera del widget del teclado.
+## Grabar y reproducir una sesión
+
+1. Conecta el Yamaha o pulsa **Iniciar demo**. Pulsa **Grabar** y deja que pasen algunas notas. Si usas el Yamaha, toca un acorde, deja una pausa y toca otra nota.
+2. Pulsa **Detener grabación**. Usa **Guardar MIDI** y elige dónde conservar el archivo de la sesión.
+3. Pulsa **Reproducir toma** para revisar la última grabación. En una sesión posterior, pulsa **Abrir MIDI** para seleccionar el archivo guardado y reproducirlo. Comprueba que se mantienen el orden de las teclas, los acordes, las duraciones y las pausas.
+4. Para volver a tocar tras la reproducción, vuelve a conectar la entrada MIDI o inicia la demo.
+
+El grabador usa las marcas monotónicas de los mensajes de entrada y conserva notas, velocidades, canales y controles MIDI recibidos. Si se corta la conexión o se detiene la grabación con teclas pulsadas, la toma se cierra con los eventos de liberación necesarios. Guarda cada toma con un nombre distinto para conservar varias sesiones. La aplicación abre archivos MIDI de tipo 0 y 1 con tiempos definidos en pulsos.
+
+El modo ejercicio de PracticeMate podrá reutilizar estas tomas para compararlas con la referencia. La propuesta fija ±100 ms como tolerancia inicial que se debe calibrar con datos reales y plantea una reducción del 20 % en errores de nota y ritmo tras cinco sesiones como hipótesis a validar.
