@@ -1,13 +1,18 @@
 """Ventana principal del gemelo digital."""
 
+from pathlib import Path
+
+import mido
 from PySide6.QtCore import Qt, QTimer, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+    QVBoxLayout, QWidget,
 )
 
 from .keyboard import PianoKeyboard
 from .midi import MidiEvent, note_name
+from .recording import save_recording
 from .session import MIDI_ERRORS, PianoSession
 
 
@@ -41,6 +46,8 @@ class MainWindow(QWidget):
         self.resize(1100, 460)
         self.session = PianoSession(self)
         self.demo_running = False
+        self.take = None
+        self.unsaved_take = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(26, 22, 26, 22)
@@ -75,6 +82,27 @@ class MainWindow(QWidget):
         controls.addWidget(self.status)
         layout.addWidget(panel)
 
+        take_panel = QFrame()
+        take_panel.setObjectName("panel")
+        take_layout = QVBoxLayout(take_panel)
+        take_layout.setContentsMargins(14, 12, 14, 12)
+        take_row = QHBoxLayout()
+        take_row.addWidget(QLabel("Sesión"))
+        self.record_button = QPushButton("Grabar")
+        self.save_button = QPushButton("Guardar MIDI")
+        self.play_button = QPushButton("Reproducir toma")
+        self.open_button = QPushButton("Abrir MIDI")
+        for button in (self.record_button, self.save_button, self.play_button, self.open_button):
+            take_row.addWidget(button)
+        take_row.addStretch()
+        take_layout.addLayout(take_row)
+        self.take_status = QLabel("Conecta una entrada MIDI o inicia la demo para grabar.")
+        self.take_status.setProperty("muted", True)
+        self.take_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.take_status.setWordWrap(True)
+        take_layout.addWidget(self.take_status)
+        layout.addWidget(take_panel)
+
         self.keyboard = PianoKeyboard()
         layout.addWidget(self.keyboard, 1)
         footer = QHBoxLayout()
@@ -90,8 +118,14 @@ class MainWindow(QWidget):
         self.refresh_button.clicked.connect(self.refresh_devices)
         self.connect_button.clicked.connect(self.toggle_device)
         self.demo_button.clicked.connect(self.toggle_demo)
+        self.record_button.clicked.connect(self.toggle_recording)
+        self.save_button.clicked.connect(self.save_take)
+        self.play_button.clicked.connect(self.toggle_playback)
+        self.open_button.clicked.connect(self.open_midi)
         self.session.keys_changed.connect(self.keyboard.set_velocities)
         self.session.event_received.connect(self.show_note)
+        self.session.recording_finished.connect(self.on_recording_finished)
+        self.session.playback_finished.connect(self.on_playback_finished)
         self.monitor = QTimer(self, interval=2000)
         self.monitor.timeout.connect(self.refresh_devices)
         self.refresh_devices()
@@ -127,6 +161,8 @@ class MainWindow(QWidget):
         name = self.devices.currentText()
         if not name:
             return
+        if self.session.playback.active:
+            self.take_status.setText("Reproducción detenida.")
         self.demo_running = False
         self.last_note.clear()
         try:
@@ -142,6 +178,8 @@ class MainWindow(QWidget):
         if self.demo_running:
             self.stop_source()
             return
+        if self.session.playback.active:
+            self.take_status.setText("Reproducción detenida.")
         self.monitor.stop()
         self.last_note.clear()
         try:
@@ -150,6 +188,93 @@ class MainWindow(QWidget):
             self.update_controls(f"No se pudo cambiar a la demo. {error}")
             return
         self.demo_running = True
+        self.update_controls()
+
+    @Slot()
+    def toggle_recording(self):
+        if self.session.recorder is not None:
+            self.session.finish_recording()
+            return
+        if self.can_replace_take() and (self.session.device or self.demo_running):
+            self.session.start_recording()
+            self.take_status.setText("Grabando la interpretación…")
+            self.update_take_controls()
+
+    @Slot(object)
+    def on_recording_finished(self, midi):
+        if midi is not None:
+            self.take = midi
+            self.unsaved_take = True
+            self.take_status.setText("Toma grabada. Puedes reproducirla o guardarla como MIDI.")
+        else:
+            self.take_status.setText("La grabación terminó sin eventos MIDI.")
+        self.update_take_controls()
+
+    @Slot()
+    def save_take(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Guardar toma", "interpretacion.mid", "Archivo MIDI (*.mid *.midi)"
+        )
+        if not path:
+            return False
+        if Path(path).suffix.lower() not in (".mid", ".midi"):
+            path += ".mid"
+        try:
+            save_recording(self.take, path)
+        except (OSError, ValueError) as error:
+            self.take_status.setText(f"No se pudo guardar la toma. {error}")
+            return False
+        self.unsaved_take = False
+        self.take_status.setText(f"Toma guardada en {path}")
+        return True
+
+    def can_replace_take(self):
+        if not self.unsaved_take:
+            return True
+        choice = QMessageBox.question(
+            self, "Toma sin guardar", "¿Quieres guardar la última toma?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if choice == QMessageBox.StandardButton.Save:
+            return self.save_take()
+        return choice == QMessageBox.StandardButton.Discard
+
+    @Slot()
+    def toggle_playback(self):
+        if self.session.playback.active:
+            self.stop_source()
+            self.take_status.setText("Reproducción detenida.")
+        else:
+            self.play_midi(self.take, "Última toma")
+
+    @Slot()
+    def open_midi(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Abrir MIDI", "", "Archivo MIDI (*.mid *.midi)")
+        if path:
+            try:
+                midi = mido.MidiFile(path)
+            except (OSError, EOFError, ValueError, KeyError) as error:
+                self.take_status.setText(f"No se pudo abrir el archivo MIDI. {error}")
+                return
+            self.play_midi(midi, Path(path).name)
+
+    def play_midi(self, midi, label):
+        self.monitor.stop()
+        self.demo_running = False
+        self.last_note.clear()
+        try:
+            self.session.start_playback(midi)
+        except MIDI_ERRORS as error:
+            self.take_status.setText(f"No se pudo reproducir el MIDI. {error}")
+        else:
+            self.take_status.setText(f"Reproduciendo {label}")
+        self.update_controls()
+
+    @Slot()
+    def on_playback_finished(self):
+        self.take_status.setText("Reproducción terminada.")
         self.update_controls()
 
     def stop_source(self, detail=None):
@@ -164,21 +289,37 @@ class MainWindow(QWidget):
 
     def update_controls(self, detail=None):
         connected = self.session.device is not None
+        playing = self.session.playback.active
         self.devices.setEnabled(not connected and self.devices.count() > 0)
         self.connect_button.setEnabled(connected or self.devices.count() > 0)
         self.connect_button.setText("Desconectar" if connected else "Conectar")
         self.demo_button.setText("Detener demo" if self.demo_running else "Iniciar demo")
         if connected:
-            self.mode.setText("MIDI en directo")
+            self.mode.setText("Modo libre · MIDI en directo")
             default = f"Conectado a {self.session.device}"
         elif self.demo_running:
             self.mode.setText("Demo visual")
             default = "Secuencia de notas y acordes de ejemplo."
+        elif playing:
+            self.mode.setText("Reproducción MIDI")
+            default = "El teclado virtual sigue los eventos de la sesión."
         else:
             self.mode.setText("En espera")
             default = ("Selecciona una entrada y pulsa Conectar." if self.devices.count()
                        else "Conecta el teclado por USB y pulsa Actualizar, o inicia la demo.")
         self.status.setText(detail or default)
+        self.update_take_controls()
+
+    def update_take_controls(self):
+        recording = self.session.recorder is not None
+        playing = self.session.playback.active
+        live = self.session.device is not None or self.demo_running
+        self.record_button.setEnabled(live and not playing)
+        self.record_button.setText("Detener grabación" if recording else "Grabar")
+        self.save_button.setEnabled(self.take is not None and not recording)
+        self.play_button.setEnabled(playing or (self.take is not None and not recording))
+        self.play_button.setText("Detener reproducción" if playing else "Reproducir toma")
+        self.open_button.setEnabled(not recording)
 
     @Slot(object)
     def show_note(self, event: MidiEvent):
@@ -190,5 +331,9 @@ class MainWindow(QWidget):
             )
 
     def closeEvent(self, event: QCloseEvent):
+        self.session.finish_recording()
+        if not self.can_replace_take():
+            event.ignore()
+            return
         self.stop_source()
         super().closeEvent(event)
