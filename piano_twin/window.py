@@ -41,7 +41,7 @@ class MainWindow(QWidget):
         super().__init__()
         self.setObjectName("main")
         self.setStyleSheet(STYLE)
-        self.setWindowTitle("PracticeMate · Gemelo digital")
+        self.setWindowTitle("Gemelo digital de piano")
         self.setMinimumWidth(740)
         self.resize(1100, 460)
         self.session = PianoSession(self)
