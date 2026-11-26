@@ -48,6 +48,7 @@ class MainWindow(QWidget):
         self.demo_running = False
         self.take = None
         self.unsaved_take = False
+        self.reference = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(26, 22, 26, 22)
@@ -91,8 +92,7 @@ class MainWindow(QWidget):
         self.record_button = QPushButton("Grabar")
         self.save_button = QPushButton("Guardar MIDI")
         self.play_button = QPushButton("Reproducir toma")
-        self.open_button = QPushButton("Abrir MIDI")
-        for button in (self.record_button, self.save_button, self.play_button, self.open_button):
+        for button in (self.record_button, self.save_button, self.play_button):
             take_row.addWidget(button)
         take_row.addStretch()
         take_layout.addLayout(take_row)
@@ -101,6 +101,18 @@ class MainWindow(QWidget):
         self.take_status.setTextFormat(Qt.TextFormat.PlainText)
         self.take_status.setWordWrap(True)
         take_layout.addWidget(self.take_status)
+
+        midi_row = QHBoxLayout()
+        self.open_button = QPushButton("Abrir MIDI")
+        self.reference_button = QPushButton("Cargar referencia")
+        midi_row.addWidget(self.open_button)
+        midi_row.addWidget(self.reference_button)
+        self.reference_status = QLabel("Sin referencia seleccionada.")
+        self.reference_status.setProperty("muted", True)
+        self.reference_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.reference_status.setWordWrap(True)
+        midi_row.addWidget(self.reference_status, 1)
+        take_layout.addLayout(midi_row)
         layout.addWidget(take_panel)
 
         self.keyboard = PianoKeyboard()
@@ -122,6 +134,7 @@ class MainWindow(QWidget):
         self.save_button.clicked.connect(self.save_take)
         self.play_button.clicked.connect(self.toggle_playback)
         self.open_button.clicked.connect(self.open_midi)
+        self.reference_button.clicked.connect(self.load_reference)
         self.session.keys_changed.connect(self.keyboard.set_velocities)
         self.session.event_received.connect(self.show_note)
         self.session.recording_finished.connect(self.on_recording_finished)
@@ -260,6 +273,32 @@ class MainWindow(QWidget):
                 return
             self.play_midi(midi, Path(path).name)
 
+    @Slot()
+    def load_reference(self):
+        reference_dir = Path(__file__).resolve().parents[1] / "referencias_midi"
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Cargar referencia MIDI", str(reference_dir), "Archivo MIDI (*.mid *.midi)"
+        )
+        if not path:
+            return
+
+        try:
+            midi = mido.MidiFile(path)
+            if midi.type not in (0, 1) or midi.ticks_per_beat <= 0:
+                raise ValueError("Usa un MIDI de tipo 0 o 1 con división por pulsos.")
+            if not any(
+                message.type == "note_on" and message.velocity > 0
+                for track in midi.tracks
+                for message in track
+            ):
+                raise ValueError("El archivo MIDI no contiene pulsaciones de notas.")
+        except (OSError, EOFError, ValueError, KeyError) as error:
+            QMessageBox.warning(self, "No se pudo cargar la referencia MIDI", str(error))
+            return
+
+        self.reference = midi
+        self.reference_status.setText(f"Referencia: {Path(path).name}")
+
     def play_midi(self, midi, label):
         self.monitor.stop()
         self.demo_running = False
@@ -320,6 +359,7 @@ class MainWindow(QWidget):
         self.play_button.setEnabled(playing or (self.take is not None and not recording))
         self.play_button.setText("Detener reproducción" if playing else "Reproducir toma")
         self.open_button.setEnabled(not recording)
+        self.reference_button.setEnabled(not recording)
 
     @Slot(object)
     def show_note(self, event: MidiEvent):
