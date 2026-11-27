@@ -1,5 +1,8 @@
 """Entrega de eventos al hilo de Qt y gestión de la fuente activa."""
 
+from dataclasses import dataclass
+
+import mido
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
 from .demo import Demo
@@ -11,10 +14,17 @@ from .recording import Recorder
 MIDI_ERRORS = (ImportError, OSError, RuntimeError, ValueError, SystemError)
 
 
+@dataclass(frozen=True, slots=True)
+class RecordingCapture:
+    midi: mido.MidiFile | None
+    interrupted: bool
+
+
 class PianoSession(QObject):
     event_received = Signal(object)
     keys_changed = Signal(object)
     recording_finished = Signal(object)
+    recording_captured = Signal(object)
     playback_finished = Signal()
     _input_event = Signal(int, object)
 
@@ -45,10 +55,12 @@ class PianoSession(QObject):
     def start_recording(self):
         self.recorder = Recorder(self.piano.held)
 
-    def finish_recording(self):
+    def finish_recording(self, *, interrupted: bool = False):
         if self.recorder is not None:
             recorder, self.recorder = self.recorder, None
-            self.recording_finished.emit(recorder.finish())
+            midi = recorder.finish()
+            self.recording_finished.emit(midi)
+            self.recording_captured.emit(RecordingCapture(midi, interrupted))
 
     def start_playback(self, midi):
         self.stop()
@@ -65,7 +77,7 @@ class PianoSession(QObject):
         self.device = None
         self.demo.stop()
         self.playback.stop()
-        self.finish_recording()
+        self.finish_recording(interrupted=True)
         try:
             self.input.close()
         finally:
