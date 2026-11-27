@@ -1,0 +1,223 @@
+"""Evalúa intentos, conserva el historial local y orienta la siguiente repetición."""
+
+import json
+import sqlite3
+from collections import Counter, defaultdict, deque
+from contextlib import closing
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
+from typing import Literal
+
+import mido
+
+from .analysis import AnalysisResult, MeasureTempo, NoteIssue, compare_performance
+from .midi import note_name
+from .midi_notes import MidiNotes, MusicalPosition, read_midi_notes
+
+
+MIN_TIMING_CHANGE_MS = 20
+TEMPO_DIFFERENCE_RATIO = 0.08
+
+
+@dataclass(frozen=True, slots=True)
+class PracticeAttempt:
+    analysis: AnalysisResult
+    recorded_at: str
+    metronome_enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class IssueChange:
+    status: Literal["corrected", "new", "improved", "worse", "persistent"]
+    previous: NoteIssue | None
+    current: NoteIssue | None
+
+
+@dataclass(frozen=True, slots=True)
+class Recommendation:
+    first_measure: int
+    last_measure: int
+    tempo_bpm: float
+    use_metronome: bool
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class PracticeFeedback:
+    current: PracticeAttempt | None = None
+    previous: PracticeAttempt | None = None
+    changes: tuple[IssueChange, ...] = ()
+    recommendation: Recommendation | None = None
+    notice: str | None = None
+
+
+class PracticeTrainer:
+    def __init__(self, history_path: str | Path):
+        self.history_path = Path(history_path)
+
+    def evaluate(
+        self,
+        reference: mido.MidiFile,
+        take: mido.MidiFile | None,
+        *,
+        first_measure: int = 1,
+        last_measure: int | None = None,
+        target_bpm: float | None = None,
+        tolerance_ms: float = 100.0,
+        metronome_enabled: bool = False,
+        interrupted: bool = False,
+        start_offset_seconds: float | None = None,
+    ) -> PracticeFeedback:
+        if interrupted:
+            return PracticeFeedback(notice="La grabación se interrumpió. Vuelve a grabar el fragmento.")
+        if take is None:
+            return PracticeFeedback(notice="No se registraron notas en el intento.")
+
+        score = read_midi_notes(reference)
+        if last_measure is None and score.notes:
+            last_measure = score.position(score.notes[-1].tick).measure
+        analysis = compare_performance(
+            score, read_midi_notes(take),
+            first_measure=first_measure, last_measure=last_measure, target_bpm=target_bpm,
+            tolerance_ms=tolerance_ms, start_offset_seconds=start_offset_seconds,
+        )
+        if not analysis.reliable:
+            return PracticeFeedback(notice=analysis.unreliable_reason)
+
+        signature = _exercise_key(score, first_measure, last_measure, analysis.target_bpm, tolerance_ms)
+        current = PracticeAttempt(
+            analysis, datetime.now(timezone.utc).isoformat(timespec="seconds"), metronome_enabled,
+        )
+        previous = self._record_attempt(signature, current)
+        changes = _compare_issues(previous.analysis.issues, analysis.issues) if previous else ()
+        return PracticeFeedback(current, previous, changes, _recommend(analysis, first_measure))
+
+    def _record_attempt(self, signature: str, current: PracticeAttempt) -> PracticeAttempt | None:
+        self.history_path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.history_path)) as db, db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS attempts (
+                    id INTEGER PRIMARY KEY,
+                    exercise_key TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL,
+                    metronome INTEGER NOT NULL,
+                    analysis TEXT NOT NULL
+                )
+            """)
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute(
+                "SELECT analysis, recorded_at, metronome FROM attempts "
+                "WHERE exercise_key = ? ORDER BY id DESC LIMIT 1",
+                (signature,),
+            ).fetchone()
+            db.execute(
+                "INSERT INTO attempts (exercise_key, recorded_at, metronome, analysis) "
+                "VALUES (?, ?, ?, ?)",
+                (signature, current.recorded_at, int(current.metronome_enabled),
+                 json.dumps(asdict(current.analysis))),
+            )
+        if previous is None:
+            return None
+        payload, recorded_at, metronome = previous
+        raw = json.loads(payload)
+        issues = []
+        for issue in raw.pop("issues"):
+            position = MusicalPosition(**issue.pop("position"))
+            issues.append(NoteIssue(position=position, **issue))
+        tempos = tuple(MeasureTempo(**tempo) for tempo in raw.pop("tempos"))
+        return PracticeAttempt(
+            AnalysisResult(issues=tuple(issues), tempos=tempos, **raw), recorded_at, bool(metronome),
+        )
+
+
+def _exercise_key(
+    score: MidiNotes, first: int, last: int | None, bpm: float, tolerance_ms: float
+) -> str:
+    signature = (
+        score.ticks_per_beat,
+        [(meter.tick, meter.numerator, meter.denominator) for meter in score.meters],
+        [(note.tick, note.pitch) for note in score.notes],
+        first, last, float(bpm), float(tolerance_ms),
+    )
+    return sha256(json.dumps(signature).encode("utf-8")).hexdigest()
+
+
+def _issue_key(issue: NoteIssue) -> tuple:
+    if issue.kind == "extra":
+        return ("extra", issue.position.measure, round(issue.position.beat * 4), issue.pitch)
+    if issue.deviation_ms is not None:
+        return ("timing", issue.reference_index)
+    return (issue.kind, issue.reference_index)
+
+
+def _compare_issues(
+    previous: tuple[NoteIssue, ...], current: tuple[NoteIssue, ...]
+) -> tuple[IssueChange, ...]:
+    remaining = defaultdict(deque)
+    for issue in previous:
+        remaining[_issue_key(issue)].append(issue)
+
+    changes = []
+    for issue in current:
+        candidates = remaining.get(_issue_key(issue))
+        if not candidates:
+            changes.append(IssueChange("new", None, issue))
+            continue
+        before = candidates.popleft()
+        status = "persistent"
+        if before.deviation_ms is not None and issue.deviation_ms is not None:
+            difference = abs(issue.deviation_ms) - abs(before.deviation_ms)
+            if difference >= MIN_TIMING_CHANGE_MS:
+                status = "worse"
+            elif difference <= -MIN_TIMING_CHANGE_MS:
+                status = "improved"
+        changes.append(IssueChange(status, before, issue))
+
+    changes.extend(IssueChange("corrected", issue, None)
+                   for candidates in remaining.values() for issue in candidates)
+    return tuple(sorted(changes, key=lambda change: (
+        (change.current or change.previous).position.measure,
+        (change.current or change.previous).position.beat,
+    )))
+
+
+def _recommend(result: AnalysisResult, first_measure: int) -> Recommendation | None:
+    goal = result.target_bpm
+    tempos = {tempo.measure: tempo.bpm for tempo in result.tempos}
+    largest_difference = 0.0
+    tempo_advice = None
+    for measure, bpm in tempos.items():
+        difference = abs(bpm - goal)
+        if difference >= goal * TEMPO_DIFFERENCE_RATIO and difference > largest_difference:
+            largest_difference = difference
+            previous_bpm = tempos.get(measure - 1)
+            observation = f"En el compás {measure} tocaste a unos {bpm:.0f} BPM."
+            if previous_bpm is not None and abs(bpm - previous_bpm) >= goal * TEMPO_DIFFERENCE_RATIO:
+                observation = f"Del compás {measure - 1} al {measure} pasaste de {previous_bpm:.0f} a {bpm:.0f} BPM."
+            tempo_advice = Recommendation(
+                max(first_measure, measure - 1), measure, goal, True,
+                f"{observation} "
+                f"Practica la entrada y mantén el pulso del metrónomo a {goal:g} BPM.",
+            )
+    if tempo_advice:
+        return tempo_advice
+
+    counts = Counter(issue.position.measure for issue in result.issues)
+    if not counts:
+        return None
+    measure, _ = counts.most_common(1)[0]
+    issue = next(issue for issue in result.issues if issue.position.measure == measure)
+    note = note_name(issue.pitch)
+    beat = issue.position.beat
+    action = {
+        "missing": f"Incluye la nota {note}",
+        "extra": f"Evita añadir la nota {note}",
+        "early": f"Retrasa la entrada de {note} hasta el pulso",
+        "late": f"Prepara antes la entrada de {note}",
+    }[issue.kind]
+    return Recommendation(
+        measure, measure, goal, False,
+        f"{action} en el compás {measure}, pulso {beat:g}.",
+    )
