@@ -28,7 +28,7 @@ python -m venv .venv
 
 ## Probar la demo y el Yamaha
 
-1. Pulsa **Iniciar demo**. Comprueba que se iluminan teclas blancas y negras, notas individuales y acordes, que las teclas vuelven a su color al soltarse y que cambia la última nota. Pulsa **Detener demo** para volver al estado de espera.
+1. Pulsa **Iniciar demo**. La secuencia se oye por la salida de audio predeterminada del ordenador mientras se iluminan las teclas. Comprueba que se ven teclas blancas y negras, notas individuales y acordes. Pulsa **Detener demo** para volver al estado de espera.
 2. Si tu modelo dispone de **USB TO HOST**, conecta ese puerto al ordenador con un cable USB de datos y enciende el instrumento. Pulsa **Actualizar**, selecciona la entrada correspondiente al Yamaha y pulsa **Conectar**. [Guía de conexión de Yamaha](https://manual.yamaha.com/mi/common/computer/en/computer_en_rm_y0_04.htm)
 3. Toca el Do central, luego una tecla negra y finalmente un acorde. Comprueba que las teclas correctas se iluminan juntas y se apagan al soltar cada una. Prueba una pulsación suave y otra fuerte para comprobar si tu modelo transmite distintas velocidades. El pedal puede prolongar el sonido del instrumento mientras la interfaz refleja qué teclas siguen físicamente pulsadas.
 4. Pulsa **Desconectar** antes de cerrar la sesión. Puedes volver a seleccionar el dispositivo o iniciar la demo.

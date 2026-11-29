@@ -337,7 +337,7 @@ class MainWindow(QWidget):
             self.mode.setText("Modo libre · MIDI en directo")
             default = f"Conectado a {self.session.device}"
         elif self.demo_running:
-            self.mode.setText("Demo visual")
+            self.mode.setText("Demo")
             default = "Secuencia de notas y acordes de ejemplo."
         elif playing:
             self.mode.setText("Reproducción MIDI")
