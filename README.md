@@ -1,6 +1,6 @@
 # Gemelo digital de piano
 
-La aplicación representa el estado de un piano o teclado Yamaha conectado por USB/MIDI. Muestra un teclado de 88 teclas, de La0 a Do8, que se ilumina al recibir notas MIDI. La velocidad MIDI modula la intensidad del resaltado. Puedes grabar una interpretación, guardarla como archivo MIDI y reproducirla visualmente. La demo permite recorrer el mismo flujo sin instrumento.
+La aplicación representa el estado de un piano o teclado Yamaha conectado por USB/MIDI. Muestra un teclado de 88 teclas, de La0 a Do8, que se ilumina al recibir notas MIDI. La velocidad MIDI modula la intensidad del resaltado. Puedes grabar una interpretación, guardarla como archivo MIDI y reproducirla con sonido en el ordenador. La demo permite recorrer el mismo flujo sin instrumento.
 
 La [memoria del gemelo](ENTREGA_GEMELO.md) recoge el alcance, la arquitectura y el estado de las pruebas.
 
@@ -43,7 +43,7 @@ Si el puerto no aparece, revisa el cable y prueba una conexión USB directa. Con
 
 1. Conecta el Yamaha o pulsa **Iniciar demo**. Pulsa **Grabar** y deja que pasen algunas notas. Si usas el Yamaha, toca un acorde, deja una pausa y toca otra nota.
 2. Pulsa **Detener grabación**. Usa **Guardar MIDI** y elige dónde conservar el archivo de la sesión.
-3. Pulsa **Reproducir toma** para revisar la última grabación. En una sesión posterior, pulsa **Abrir MIDI** para seleccionar el archivo guardado y reproducirlo. Comprueba que se mantienen el orden de las teclas, los acordes, las duraciones y las pausas.
+3. Pulsa **Reproducir toma** para escuchar la última grabación. En una sesión posterior, pulsa **Abrir MIDI** y selecciona el archivo guardado. El sintetizador **Microsoft GS Wavetable Synth** de Windows genera el sonido y las teclas virtuales siguen la interpretación. Si el sintetizador está ausente, la ventana avisa y mantiene la reproducción visual.
 4. Para volver a tocar tras la reproducción, vuelve a conectar la entrada MIDI o inicia la demo.
 
 El grabador usa las marcas monotónicas de los mensajes de entrada y conserva notas, velocidades, canales y controles MIDI recibidos. Si se corta la conexión o se detiene la grabación con teclas pulsadas, la toma se cierra con los eventos de liberación necesarios. Guarda cada toma con un nombre distinto para conservar varias sesiones. La aplicación abre archivos MIDI de tipo 0 y 1 con tiempos definidos en pulsos.

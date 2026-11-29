@@ -11,9 +11,6 @@ from .playback import Playback
 from .recording import Recorder
 
 
-MIDI_ERRORS = (ImportError, OSError, RuntimeError, ValueError, SystemError)
-
-
 @dataclass(frozen=True, slots=True)
 class RecordingCapture:
     midi: mido.MidiFile | None

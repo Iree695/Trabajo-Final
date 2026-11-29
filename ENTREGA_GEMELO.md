@@ -16,8 +16,9 @@ flowchart LR
     D --> E[Teclado virtual de 88 teclas]
     C --> F[Grabación con marcas temporales]
     F --> G[Archivo MIDI]
-    G --> H[Reproducción visual]
+    G --> H[Reproducción MIDI]
     H --> D
+    H --> I[Sintetizador MIDI de Windows]
 ```
 
 | Componente | Implementación |
@@ -26,7 +27,7 @@ flowchart LR
 | Estado | El modelo mantiene las notas activas por canal y altura. Si una altura suena en varios canales, el teclado muestra la mayor velocidad activa. Al perderse el puerto se limpia el estado y se descartan los eventos pendientes de esa conexión. |
 | Representación | PySide6 dibuja 52 teclas blancas y 36 negras. Cada tecla se asocia con una nota entre 21 y 108. El resaltado se atenúa al liberarla. |
 | Grabación | Las marcas relativas se convierten en deltas de un MIDI tipo 0. Al cerrar la toma se añaden liberaciones para las notas que siguen activas. |
-| Reproducción | Un temporizador recorre los eventos de archivos tipo 0 y 1 con división por pulsos. El mapa de tempo del archivo determina cuándo se aplica cada evento al estado del teclado. |
+| Reproducción | Un temporizador sigue el mapa de tempo del MIDI para actualizar el teclado y enviar las notas y los controles al sintetizador local de Windows. Si la salida de audio no está disponible, se mantiene la visualización. |
 
 | Señal | Uso |
 | --- | --- |
@@ -49,6 +50,6 @@ flowchart LR
 El prototipo está listo para la demostración con la demo integrada. El cierre como prototipo de representación y registro del instrumento físico queda sujeto a la prueba con el Yamaha de los pasos 3 y 4.
 
 1. Arranca la aplicación con las instrucciones del [README](README.md) y pulsa **Iniciar demo**. Muestra una tecla negra y un acorde. Graba unos segundos y guarda la toma.
-2. Pulsa **Abrir MIDI** y selecciona la toma guardada. Comprueba que se repiten las pulsaciones y que las teclas se liberan al terminar.
+2. Pulsa **Abrir MIDI** y selecciona la toma guardada. Comprueba que se oyen las notas, que el teclado refleja las pulsaciones y que las teclas se liberan al terminar.
 3. Con el Yamaha disponible, registra el modelo, conéctalo por USB y selecciónalo en la aplicación. Toca el Do central, una tecla negra y un acorde. Comprueba la correspondencia al pulsar y soltar, y el cambio de intensidad entre una pulsación suave y otra fuerte si el instrumento transmite velocidad variable.
 4. Graba una toma del Yamaha, guárdala y reprodúcela. Comprueba que al desconectar el instrumento se limpian las teclas. Conserva el MIDI de la prueba como evidencia.

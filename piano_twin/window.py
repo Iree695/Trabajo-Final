@@ -11,9 +11,9 @@ from PySide6.QtWidgets import (
 )
 
 from .keyboard import PianoKeyboard
-from .midi import MidiEvent, note_name
+from .midi import MIDI_ERRORS, MidiEvent, note_name
 from .recording import save_recording
-from .session import MIDI_ERRORS, PianoSession
+from .session import PianoSession
 
 
 STYLE = """
@@ -139,6 +139,7 @@ class MainWindow(QWidget):
         self.session.event_received.connect(self.show_note)
         self.session.recording_finished.connect(self.on_recording_finished)
         self.session.playback_finished.connect(self.on_playback_finished)
+        self.session.playback.audio_unavailable.connect(self.update_controls)
         self.monitor = QTimer(self, interval=2000)
         self.monitor.timeout.connect(self.refresh_devices)
         self.refresh_devices()
@@ -341,7 +342,11 @@ class MainWindow(QWidget):
             default = "Secuencia de notas y acordes de ejemplo."
         elif playing:
             self.mode.setText("Reproducción MIDI")
-            default = "El teclado virtual sigue los eventos de la sesión."
+            default = (
+                "El sonido y las teclas siguen la toma MIDI."
+                if self.session.playback.audio_active
+                else "Sintetizador MIDI no disponible. La toma se reproduce en el teclado virtual."
+            )
         else:
             self.mode.setText("En espera")
             default = ("Selecciona una entrada y pulsa Conectar." if self.devices.count()

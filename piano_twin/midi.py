@@ -7,6 +7,9 @@ import mido
 from mido.frozen import FrozenMessage, freeze_message
 
 
+MIDI_ERRORS = (ImportError, OSError, RuntimeError, ValueError, SystemError)
+
+
 @dataclass(frozen=True)
 class MidiEvent:
     timestamp_ns: int
