@@ -432,6 +432,7 @@ class MainWindow(QWidget):
         setup.finish_recording_requested.connect(self.toggle_recording)
         setup.metronome_requested.connect(self.toggle_practice_metronome)
         setup.repeat_requested.connect(self.repeat_practice_attempt)
+        setup.preparation_requested.connect(self.stop_practice_playback)
         setup.finish_requested.connect(self.finish_practice)
         self.session.keys_changed.connect(setup.keyboard.set_velocities)
         self.session.event_received.connect(setup.show_note)
@@ -490,11 +491,13 @@ class MainWindow(QWidget):
     @Slot(bool)
     def repeat_practice_attempt(self, metronome: bool):
         self.prepare_exercise_repeat(metronome)
-        if self.session.playback.active:
-            self.session.stop_playback()
-            self.update_controls()
         self.practice_setup.show_preparation()
         self.start_practice_attempt()
+
+    @Slot()
+    def stop_practice_playback(self):
+        if self.session.playback.active:
+            self.toggle_playback()
 
     @Slot()
     def finish_practice(self):

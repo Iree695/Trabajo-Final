@@ -51,6 +51,7 @@ class PracticeWindow(QDialog):
     finish_recording_requested = Signal()
     metronome_requested = Signal()
     repeat_requested = Signal(bool)
+    preparation_requested = Signal()
     finish_requested = Signal()
 
     def __init__(self, library: Path, reference: Path | None, settings: ExerciseSettings | None,
@@ -218,6 +219,7 @@ class PracticeWindow(QDialog):
         self.pages.addWidget(self.result_page)
 
     def show_preparation(self):
+        self.preparation_requested.emit()
         self.clear_notice()
         self.pages.setCurrentWidget(self.prepare_page)
 

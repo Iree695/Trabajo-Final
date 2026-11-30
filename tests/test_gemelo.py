@@ -144,6 +144,19 @@ class WindowTests(unittest.TestCase):
         with patch("piano_twin.window.QMessageBox.question",
                    return_value=QMessageBox.StandardButton.Discard):
             window.record_button.click()
+        self._feed_take(midi)
+        if interrupted:
+            window.stop_source()
+        else:
+            with patch.object(session.playback, "_open_audio"):
+                window.record_button.click()
+            self.assertTrue(session.playback.active)
+            self.assertTrue(session.device)
+            window.play_button.click()
+        self._wait_for_feedback()
+
+    def _feed_take(self, midi):
+        session = self.window.session
         recorder = session.recorder
         self.assertIsNotNone(recorder)
         seconds = 0.0
@@ -153,14 +166,9 @@ class WindowTests(unittest.TestCase):
                 event = MidiEvent(recorder.started_ns + round(seconds * 1e9),
                                   MidiEvent.capture(message.copy(time=0)).message)
                 session._accept_input(session.generation, event)
-        if interrupted:
-            window.stop_source()
-        else:
-            with patch.object(session.playback, "_open_audio"):
-                window.record_button.click()
-            self.assertTrue(session.playback.active)
-            self.assertTrue(session.device)
-            window.play_button.click()
+
+    def _wait_for_feedback(self):
+        window = self.window
         timer = QElapsedTimer()
         timer.start()
         while window.evaluation is not None and timer.elapsed() < 4_000:
@@ -189,6 +197,29 @@ class WindowTests(unittest.TestCase):
             self.assertEqual((quality, consistency), ("interrumpida", "con_notas"))
             self.assertIsNone(db.execute("SELECT name FROM sqlite_master "
                                          "WHERE name = 'attempts'").fetchone())
+
+    def test_practice_retry_stops_playback_of_unrecognized_take(self):
+        window = self.window
+        window.practice_button.click()
+        practice = window.practice_setup
+        practice.start_button.click()
+        self._feed_take(synthetic_take(notes=(72,) * 8))
+        with patch.object(window.session.playback, "_open_audio"):
+            practice.finish_recording_button.click()
+        self._wait_for_feedback()
+        self.assertTrue(window.session.playback.active)
+        self.assertIn("identificar bien el fragmento", practice.result_notice.text())
+
+        practice.retry_take.click()
+        self.assertFalse(window.session.playback.active)
+        self.assertEqual(practice.exercise.currentData(), str(REFERENCE))
+        with patch("piano_twin.window.QMessageBox.question",
+                   return_value=QMessageBox.StandardButton.Discard):
+            practice.start_button.click()
+        self.assertTrue(practice.recording)
+
+        window.stop_source()
+        self._wait_for_feedback()
 
     def test_yamaha_profile_and_full_keyboard(self):
         keyboard = self.window.keyboard
