@@ -42,8 +42,8 @@ Si el puerto no aparece, revisa el cable y prueba una conexión USB directa. Con
 ## Grabar y reproducir una sesión
 
 1. Conecta el Yamaha o pulsa **Iniciar demo**. Pulsa **Grabar** y deja que pasen algunas notas. Si usas el Yamaha, toca un acorde, deja una pausa y toca otra nota.
-2. Pulsa **Detener grabación**. Usa **Guardar MIDI** y elige dónde conservar el archivo de la sesión.
-3. Pulsa **Reproducir toma** para escuchar la última grabación. En una sesión posterior, pulsa **Abrir MIDI** y selecciona el archivo guardado. El sintetizador **Microsoft GS Wavetable Synth** de Windows genera el sonido y las teclas virtuales siguen la interpretación. Si el sintetizador está ausente, la ventana avisa y mantiene la reproducción visual.
-4. Para volver a tocar tras la reproducción, vuelve a conectar la entrada MIDI o inicia la demo.
+2. Pulsa **Detener grabación**. Cuando la toma contiene notas, se reproduce automáticamente. Usa **Guardar MIDI** para conservar el archivo de la sesión.
+3. Pulsa **Reproducir toma** para volver a escuchar la última grabación. Para escuchar un archivo guardado, pulsa **Abrir MIDI** y selecciónalo. El sintetizador **Microsoft GS Wavetable Synth** de Windows genera el sonido y las teclas virtuales siguen la interpretación. Si el sintetizador está ausente, la ventana avisa y mantiene la reproducción visual.
+4. Tras la reproducción automática puedes volver a tocar con el Yamaha que estaba conectado al grabar. Si grabaste con la demo, pulsa **Iniciar demo** para volver a usarla.
 
 El grabador usa las marcas monotónicas de los mensajes de entrada y conserva notas, velocidades, canales y controles MIDI recibidos. Si se corta la conexión o se detiene la grabación con teclas pulsadas, la toma se cierra con los eventos de liberación necesarios. Guarda cada toma con un nombre distinto para conservar varias sesiones. La aplicación abre archivos MIDI de tipo 0 y 1 con tiempos definidos en pulsos.

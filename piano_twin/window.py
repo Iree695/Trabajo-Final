@@ -207,7 +207,14 @@ class MainWindow(QWidget):
     @Slot()
     def toggle_recording(self):
         if self.session.recorder is not None:
-            self.session.finish_recording()
+            midi = self.session.finish_recording()
+            if midi is None:
+                return
+            if any(message.type == "note_on" and message.velocity > 0
+                   for track in midi.tracks for message in track):
+                self.play_midi(midi, "la última toma", keep_input=True)
+            else:
+                self.take_status.setText("La toma no contiene notas para escuchar.")
             return
         if self.can_replace_take() and (self.session.device or self.demo_running):
             self.session.start_recording()
@@ -258,10 +265,12 @@ class MainWindow(QWidget):
     @Slot()
     def toggle_playback(self):
         if self.session.playback.active:
-            self.stop_source()
+            self.session.stop_playback()
+            self.last_note.clear()
             self.take_status.setText("Reproducción detenida.")
+            self.update_controls()
         else:
-            self.play_midi(self.take, "Última toma")
+            self.play_midi(self.take, "la última toma")
 
     @Slot()
     def open_midi(self):
@@ -300,12 +309,13 @@ class MainWindow(QWidget):
         self.reference = midi
         self.reference_status.setText(f"Referencia: {Path(path).name}")
 
-    def play_midi(self, midi, label):
-        self.monitor.stop()
+    def play_midi(self, midi, label, *, keep_input=False):
+        if not keep_input:
+            self.monitor.stop()
         self.demo_running = False
         self.last_note.clear()
         try:
-            self.session.start_playback(midi)
+            self.session.start_playback(midi, keep_input=keep_input)
         except MIDI_ERRORS as error:
             self.take_status.setText(f"No se pudo reproducir el MIDI. {error}")
         else:
@@ -334,19 +344,19 @@ class MainWindow(QWidget):
         self.connect_button.setEnabled(connected or self.devices.count() > 0)
         self.connect_button.setText("Desconectar" if connected else "Conectar")
         self.demo_button.setText("Detener demo" if self.demo_running else "Iniciar demo")
-        if connected:
-            self.mode.setText("Modo libre · MIDI en directo")
-            default = f"Conectado a {self.session.device}"
-        elif self.demo_running:
-            self.mode.setText("Demo")
-            default = "Secuencia de notas y acordes de ejemplo."
-        elif playing:
+        if playing:
             self.mode.setText("Reproducción MIDI")
             default = (
                 "El sonido y las teclas siguen la toma MIDI."
                 if self.session.playback.audio_active
                 else "Sintetizador MIDI no disponible. La toma se reproduce en el teclado virtual."
             )
+        elif connected:
+            self.mode.setText("Modo libre · MIDI en directo")
+            default = f"Conectado a {self.session.device}"
+        elif self.demo_running:
+            self.mode.setText("Demo")
+            default = "Secuencia de notas y acordes de ejemplo."
         else:
             self.mode.setText("En espera")
             default = ("Selecciona una entrada y pulsa Conectar." if self.devices.count()

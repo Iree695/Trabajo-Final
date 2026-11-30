@@ -32,11 +32,12 @@ class PianoSession(QObject):
         self.playback = Playback(self)
         self.recorder = None
         self.piano = PianoState()
+        self._playback_piano = PianoState()
         self.device = None
         self.generation = 0
         self._input_event.connect(self._accept_input, Qt.ConnectionType.QueuedConnection)
         self.demo.event.connect(self._accept_event)
-        self.playback.event.connect(self._accept_event)
+        self.playback.event.connect(self._accept_playback)
         self.playback.finished.connect(self._finish_playback)
 
     def connect_device(self, name: str):
@@ -52,20 +53,30 @@ class PianoSession(QObject):
     def start_recording(self):
         self.recorder = Recorder(self.piano.held)
 
-    def finish_recording(self, *, interrupted: bool = False):
-        if self.recorder is not None:
-            recorder, self.recorder = self.recorder, None
-            midi = recorder.finish()
-            self.recording_finished.emit(midi)
-            self.recording_captured.emit(RecordingCapture(midi, interrupted))
+    def finish_recording(self, *, interrupted: bool = False) -> mido.MidiFile | None:
+        if self.recorder is None:
+            return None
+        recorder, self.recorder = self.recorder, None
+        midi = recorder.finish()
+        self.recording_finished.emit(midi)
+        self.recording_captured.emit(RecordingCapture(midi, interrupted))
+        return midi
 
-    def start_playback(self, midi):
-        self.stop()
+    def start_playback(self, midi, *, keep_input: bool = False):
+        if not keep_input or self.device is None:
+            self.stop()
         self.playback.start(midi)
+        self._playback_piano.clear()
+        self.keys_changed.emit({})
+
+    def stop_playback(self):
+        self.playback.stop()
+        self._playback_piano.clear()
+        self.keys_changed.emit(self.piano.velocities())
 
     @Slot()
     def _finish_playback(self):
-        self.stop()
+        self.stop_playback()
         self.playback_finished.emit()
 
     def stop(self):
@@ -74,6 +85,7 @@ class PianoSession(QObject):
         self.device = None
         self.demo.stop()
         self.playback.stop()
+        self._playback_piano.clear()
         self.finish_recording(interrupted=True)
         try:
             self.input.close()
@@ -91,5 +103,12 @@ class PianoSession(QObject):
         if self.recorder is not None:
             self.recorder.capture(event)
         self.piano.apply(event.message)
-        self.keys_changed.emit(self.piano.velocities())
+        if not self.playback.active:
+            self.keys_changed.emit(self.piano.velocities())
+            self.event_received.emit(event)
+
+    @Slot(object)
+    def _accept_playback(self, event: MidiEvent):
+        self._playback_piano.apply(event.message)
+        self.keys_changed.emit(self._playback_piano.velocities())
         self.event_received.emit(event)
