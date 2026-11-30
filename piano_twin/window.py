@@ -78,9 +78,14 @@ class MainWindow(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(26, 22, 26, 22)
         layout.setSpacing(12)
+        header = QHBoxLayout()
         title = QLabel("Gemelo digital de piano")
         title.setObjectName("title")
-        layout.addWidget(title)
+        self.practice_button = QPushButton("PracticeMate")
+        self.practice_button.setAccessibleDescription("Abre la configuración de un ejercicio.")
+        header.addWidget(title, 1)
+        header.addWidget(self.practice_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(header)
 
         panel = QFrame()
         panel.setObjectName("panel")
@@ -172,6 +177,7 @@ class MainWindow(QWidget):
         footer.addWidget(self.last_note, 1)
         layout.addLayout(footer)
 
+        self.practice_button.clicked.connect(self.open_practice_mate)
         self.refresh_button.clicked.connect(self.refresh_devices)
         self.connect_button.clicked.connect(self.toggle_device)
         self.demo_button.clicked.connect(self.toggle_demo)
@@ -391,6 +397,12 @@ class MainWindow(QWidget):
         self.end_exercise()
 
     @Slot()
+    def open_practice_mate(self):
+        if self.reference_score is None:
+            self.load_reference()
+        self.configure_exercise()
+
+    @Slot()
     def configure_exercise(self):
         score = self.reference_score
         if score is None:
@@ -512,6 +524,7 @@ class MainWindow(QWidget):
         self.play_button.setText("Detener reproducción" if playing else "Reproducir toma")
         self.open_button.setEnabled(not recording)
         editable = not recording and not busy
+        self.practice_button.setEnabled(editable)
         self.reference_button.setEnabled(editable)
         self.exercise_button.setEnabled(editable and self.reference is not None)
         self.preview_button.setEnabled(editable and exercise is not None and not playing)
