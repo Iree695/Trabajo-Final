@@ -1,6 +1,6 @@
 # Gemelo digital de piano
 
-La aplicación representa el estado de un piano o teclado Yamaha conectado por USB/MIDI. Muestra un teclado de 88 teclas, de La0 a Do8, que se ilumina al recibir notas MIDI. La velocidad MIDI modula la intensidad del resaltado. Puedes grabar una interpretación, guardarla como archivo MIDI y reproducirla con sonido en el ordenador. La demo permite recorrer el mismo flujo sin instrumento.
+La aplicación representa el **Yamaha PSR-E343**, con 61 teclas, conectado por USB/MIDI. La velocidad MIDI modula la intensidad del resaltado. Puedes grabar una interpretación, guardarla como archivo MIDI y reproducirla con sonido en el ordenador. Un selector permite ver un teclado completo de 88 teclas. La demo permite probar el modo libre sin instrumento.
 
 La [memoria del gemelo](ENTREGA_GEMELO.md) recoge el alcance, la arquitectura y el estado de las pruebas.
 
@@ -47,3 +47,18 @@ Si el puerto no aparece, revisa el cable y prueba una conexión USB directa. Con
 4. Tras la reproducción automática puedes volver a tocar con el Yamaha que estaba conectado al grabar. Si grabaste con la demo, pulsa **Iniciar demo** para volver a usarla.
 
 El grabador usa las marcas monotónicas de los mensajes de entrada y conserva notas, velocidades, canales y controles MIDI recibidos. Si se corta la conexión o se detiene la grabación con teclas pulsadas, la toma se cierra con los eventos de liberación necesarios. Guarda cada toma con un nombre distinto para conservar varias sesiones. La aplicación abre archivos MIDI de tipo 0 y 1 con tiempos definidos en pulsos.
+
+## Usar el modo ejercicio
+
+1. Pulsa **Cargar referencia** y selecciona `Ejercicio_de_validacion.mid` u otro MIDI. Pulsa **Configurar ejercicio** y activa el fragmento y el tempo que quieras practicar. **Escuchar fragmento** reproduce la selección al tempo objetivo.
+2. Con el Yamaha conectado, pulsa **Grabar**, toca los compases elegidos y pulsa **Detener grabación**. La última toma se reproduce automáticamente y el análisis se muestra en una ventana de resultados.
+3. Revisa los errores por compás y pulso, el tempo y la recomendación. **Aplicar recomendación** prepara el fragmento indicado. **Repetir con metrónomo** y **Repetir sin metrónomo** conservan el fragmento y el tempo para comparar los intentos. Pulsa **Grabar** para iniciar la repetición.
+4. **Salir del ejercicio** vuelve al modo libre. Las tomas de ejercicio y el historial se guardan en una base SQLite local. En Windows se crea `intentos.sqlite3` en la ruta de datos de PracticeMate dentro de `%LOCALAPPDATA%`.
+
+## Verificación de la entrega
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+El [protocolo de validación](VALIDACION_GEMELO.md) contiene el ejercicio, la prueba del PSR-E343, los comandos para medir el modelo y el guion de la demostración.

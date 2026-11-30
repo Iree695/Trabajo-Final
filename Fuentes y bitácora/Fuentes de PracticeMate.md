@@ -8,14 +8,23 @@ Registro de consulta para el proyecto final. Reúne documentos de la asignatura,
 | --- | --- |
 | [Propuesta de Gemelos Digitales](PDF/Gemelo_digital_Irene_Valle-2.pdf) | Alcance del Yamaha por USB/MIDI, teclado virtual, modo libre y modo ejercicio. Define el retorno mediante una recomendación al músico, una tolerancia inicial de ±100 ms y la hipótesis del 20 % de reducción de errores tras cinco sesiones. |
 | [Guía para la construcción de un gemelo digital](PDF/Guia_construccion_gemelo_digital.pdf) | Definiciones de sombra y gemelo digital, concepto de operación, interfaces, modelo, validación, trazabilidad y demostración. Las secciones 2 y 7 explican el retorno de valor y los criterios de cierre. |
+| [Rúbrica de evaluación de Gemelos Digitales](PDF/Rubrica_proyecto_gemelo_digital_UIE.pdf) | Condiciones mínimas, criterios A1–A9 y B1–B5, pesos y niveles de evaluación. |
 | [Enunciado de Sistemas Interactivos Inteligentes](PDF/proyecto.pdf) | Mínimos y vías de modalidad (§3), revisiones y diseño (§6), memoria y evaluación (§7), rúbrica (§8), autoría e IA (§10), entrega (§11) y permiso previo para reutilizar trabajo de otra asignatura (§12). |
+
+## Documentación del Yamaha PSR-E343
+
+| Fuente | Información confirmada |
+| --- | --- |
+| [Yamaha · Especificaciones del PSR-E343](https://usa.yamaha.com/musical-instruments/keyboards/products/portable-keyboards/psr-e343/specs.html) | 61 teclas, sensibilidad a la pulsación y USB TO HOST. Contrastado con la serigrafía de la fotografía del instrumento facilitada por Irene el 30 de noviembre de 2026. |
+| [Yamaha · Manual del PSR-E343 y YPT-340](https://data.yamaha.com/files/download/other_assets/6/329476/psre343_en_om_b0.pdf) | Extensión física de cinco octavas, configuración de transposición y conexión al ordenador. |
+| [Yamaha · Referencia MIDI del PSR-E343 y YPT-340](https://uk.yamaha.com/files/download/other_assets/4/329464/psre343_en_mr_a0.pdf) | Canales, mensajes, velocidades y controles admitidos. |
 
 ## Evidencia del repositorio
 
-La revisión del prototipo se hizo sobre la revisión Git `019f94f`. Estos archivos sirven para comprobar el alcance implementado y distinguirlo de lo planificado.
+La revisión inicial del prototipo se hizo sobre la revisión Git `019f94f`. La matriz actual y el protocolo recogen el estado del modo ejercicio y las comprobaciones físicas pendientes.
 
 - Instalación, operación del modo libre, prueba del Yamaha y flujo de grabación y reproducción. [README del proyecto](../README.md)
-- Arquitectura y pruebas documentadas del 16 de noviembre de 2026 con demo y puerto simulado. [Memoria del prototipo](../ENTREGA_GEMELO.md)
+- Arquitectura, matriz de verificación y modelo de diagnóstico. [Memoria del gemelo](../ENTREGA_GEMELO.md) · [Protocolo de validación](../VALIDACION_GEMELO.md)
 - Estado de entrada MIDI, gestión de fuentes, grabación, reproducción y acciones disponibles en la ventana. [Entrada y estado MIDI](../piano_twin/midi.py) · [Sesión](../piano_twin/session.py) · [Grabación](../piano_twin/recording.py) · [Reproducción](../piano_twin/playback.py) · [Interfaz](../piano_twin/window.py)
 - Evidencia de accesibilidad del prototipo MIDI. La ventana asigna un nombre accesible al selector de entrada, usa botones con texto y muestra el estado, la última nota y su velocidad MIDI. El teclado pintado tiene un nombre accesible para el conjunto. [Controles y avisos](../piano_twin/window.py) · [Teclado virtual](../piano_twin/keyboard.py) · [Comprobación de navegación](Bit%C3%A1cora%20del%20proyecto.md#evidencia-revisada-del-prototipo-midi)
 - El plan para ampliar el prototipo MIDI se conserva en el README de la revisión `beae83a`. Ahí aparecen la referencia MIDI, la comparación de notas y ritmo, los errores por compás, la recomendación y el historial.

@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import unittest
@@ -18,6 +19,7 @@ from piano_twin.keyboard import FULL_RANGE, YAMAHA_RANGE, PianoKeyboard
 from piano_twin.midi import MidiEvent
 from piano_twin.midi_notes import read_midi_notes, reference_fragment
 from piano_twin.practice import PracticeTrainer
+from piano_twin.validation import validate
 from piano_twin.window import MainWindow
 
 
@@ -86,6 +88,28 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(tuple(note.pitch for note in excerpt.notes), NOTES[4:])
         self.assertAlmostEqual(excerpt.initial_bpm, 120)
         self.assertEqual([note.start_seconds for note in excerpt.notes], [0, 0.5, 1.0, 1.5])
+
+    def test_validation_reports_recall_with_declared_annotations(self):
+        with TemporaryDirectory() as folder:
+            folder = Path(folder)
+            synthetic_take(omit=2).save(folder / "validation.mid")
+            manifest = folder / "annotations.json"
+            manifest.write_text(json.dumps({
+                "reference": str(REFERENCE),
+                "first_measure": 1,
+                "last_measure": 2,
+                "tempo_bpm": 100,
+                "takes": [{
+                    "file": "validation.mid", "split": "validation", "reliable": True,
+                    "issues": [{"kind": "missing", "measure": 1, "pitch": 64},
+                               {"kind": "late", "measure": 2, "pitch": 60}],
+                    "tempo_by_measure": {"2": 100},
+                }],
+            }), encoding="utf-8")
+            result = validate(manifest, "validation", 100)
+            self.assertEqual((result["true_positives"], result["false_negatives"]), (1, 1))
+            self.assertEqual((result["precision"], result["recall"]), (1.0, 0.5))
+            self.assertAlmostEqual(result["tempo_mae_bpm"], 0)
 
 
 class WindowTests(unittest.TestCase):

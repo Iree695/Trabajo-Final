@@ -23,7 +23,17 @@ from .session import PianoSession, RecordingCapture
 
 STYLE = """
 QWidget#main { background: #0b141d; color: #eef4fa; }
+QDialog { background: #14222e; color: #eef4fa; }
 QLabel { color: #eef4fa; font-size: 14px; }
+QCheckBox { color: #eef4fa; font-size: 14px; }
+QTextEdit {
+    background: #0b141d; color: #eef4fa; border: 1px solid #405665;
+    border-radius: 6px; font-size: 14px; padding: 6px;
+}
+QSpinBox, QDoubleSpinBox {
+    background: #e4edf4; color: #14222e; border: 1px solid #405665;
+    border-radius: 6px; font-size: 14px; padding: 6px;
+}
 QLabel#title { font-size: 32px; font-weight: bold; }
 QLabel[muted="true"] { color: #a8bac8; }
 QLabel#mode { color: #68ebbc; font-weight: bold; }
@@ -134,12 +144,14 @@ class MainWindow(QWidget):
         self.end_exercise_button = QPushButton("Salir del ejercicio")
         self.result_button = QPushButton("Ver resultado")
         self.exercise_status = QLabel("Modo libre")
+        self.exercise_status.setProperty("muted", True)
         self.exercise_status.setWordWrap(True)
         for button in (self.exercise_button, self.preview_button,
                        self.end_exercise_button, self.result_button):
             exercise_row.addWidget(button)
-        exercise_row.addWidget(self.exercise_status, 1)
+        exercise_row.addStretch(1)
         take_layout.addLayout(exercise_row)
+        take_layout.addWidget(self.exercise_status)
         layout.addWidget(take_panel)
 
         self.keyboard = PianoKeyboard()
