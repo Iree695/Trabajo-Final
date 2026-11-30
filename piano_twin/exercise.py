@@ -108,62 +108,80 @@ class ExerciseResult(QDialog):
         layout.addLayout(buttons)
 
     def show_feedback(self, feedback: PracticeFeedback, settings: ExerciseSettings):
-        self.details.setPlainText(_feedback_text(feedback, settings))
+        self.details.setPlainText(format_exercise_feedback(feedback, settings))
         self.details.moveCursor(QTextCursor.MoveOperation.Start)
         self.apply_button.setEnabled(feedback.recommendation is not None)
         self.show()
 
 
-def _feedback_text(feedback: PracticeFeedback, settings: ExerciseSettings) -> str:
+def format_exercise_feedback(feedback: PracticeFeedback, settings: ExerciseSettings) -> str:
+    header, sections = exercise_feedback_sections(feedback, settings)
+    if feedback.notice:
+        return f"{header}\n\n{feedback.notice}"
+    return "\n\n".join([header, *("\n".join([title, *rows]) for title, rows in sections)])
+
+
+def exercise_feedback_sections(feedback: PracticeFeedback, settings: ExerciseSettings):
     header = (f"Compases {settings.first_measure}–{settings.last_measure} "
               f"· Objetivo {settings.tempo_bpm:g} BPM")
     if feedback.notice:
-        return f"{header}\n\n{feedback.notice}"
+        return header, []
 
     current = feedback.current.analysis
     previous = feedback.previous.analysis if feedback.previous else None
-    lines = [header, "", "Comparación de intentos"]
+    comparison = []
     if previous is not None:
-        lines.append(f"Incidencias: {len(previous.issues)} → {len(current.issues)}.")
-        lines.append(f"Notas emparejadas: {previous.matched_notes}/{previous.reference_notes}"
-                     f" → {current.matched_notes}/{current.reference_notes}.")
+        previous_notes = sum(issue.kind in ("missing", "extra") for issue in previous.issues)
+        current_notes = sum(issue.kind in ("missing", "extra") for issue in current.issues)
+        comparison.append(f"Errores de nota: {previous_notes} → {current_notes}.")
+        comparison.append(f"Errores de ritmo: {len(previous.issues) - previous_notes}"
+                          f" → {len(current.issues) - current_notes}.")
+        comparison.append(f"Notas emparejadas: {previous.matched_notes}/{previous.reference_notes}"
+                          f" → {current.matched_notes}/{current.reference_notes}.")
         previous_click = "con" if feedback.previous.metronome_enabled else "sin"
         current_click = "con" if feedback.current.metronome_enabled else "sin"
-        lines.append(f"Intento anterior {previous_click} metrónomo. Actual {current_click} metrónomo.")
+        comparison.append(
+            f"Intento anterior {previous_click} metrónomo. Actual {current_click} metrónomo."
+        )
     else:
-        lines.append("Primer intento comparable. Se muestran los resultados frente a la referencia.")
-        lines.append(f"Notas emparejadas: {current.matched_notes}/{current.reference_notes}.")
+        comparison.append("Primer intento comparable. Se muestran los resultados frente a la referencia.")
+        comparison.append(f"Notas emparejadas: {current.matched_notes}/{current.reference_notes}.")
 
-    lines += ["", "Qué practicar"]
-    if advice := feedback.recommendation:
-        click = "con metrónomo" if advice.use_metronome else "sin metrónomo"
-        lines.append(f"{advice.reason} Compases {advice.first_measure}–{advice.last_measure} "
-                     f"a {advice.tempo_bpm:g} BPM, {click}.")
-    else:
-        lines.append("El intento no presenta incidencias dentro de la tolerancia del ejercicio.")
-
-    lines += ["", "Tempo por compás"]
-    if current.tempos:
-        before = {tempo.measure: tempo.bpm for tempo in previous.tempos} if previous else {}
-        for tempo in current.tempos:
-            prior = f"{before[tempo.measure]:.0f} → " if tempo.measure in before else ""
-            lines.append(f"Compás {tempo.measure} · {prior}{tempo.bpm:.0f} BPM")
-    else:
-        lines.append("Se necesitan al menos dos intervalos emparejados dentro de un compás.")
-
-    lines += ["", "Incidencias por compás y pulso"]
+    changes_title = "Qué cambió" if previous is not None else "Incidencias por compás y pulso"
     kinds = {"missing": "falta", "extra": "sobra", "early": "adelantada", "late": "retrasada"}
     statuses = {"corrected": "corregida", "new": "nueva", "improved": "mejorada",
                 "worse": "empeorada", "persistent": "persiste"}
     changes = ([(change.current or change.previous, statuses[change.status])
                 for change in feedback.changes] if previous else
                [(issue, "") for issue in current.issues])
+    differences = []
     for issue, status in changes:
         position = issue.position
         timing = f" ({issue.deviation_ms:+.0f} ms)" if issue.deviation_ms is not None else ""
         change = f" · {status}" if status else ""
-        lines.append(f"Compás {position.measure}, pulso {position.beat:.2f} · "
-                     f"{note_name(issue.pitch)} {kinds[issue.kind]}{timing}{change}")
-    if not changes:
-        lines.append("Sin incidencias.")
-    return "\n".join(lines)
+        differences.append(f"Compás {position.measure}, pulso {position.beat:.2f} · "
+                           f"{note_name(issue.pitch)} {kinds[issue.kind]}{timing}{change}")
+    if not differences:
+        differences.append("Sin incidencias.")
+
+    tempos = []
+    if current.tempos:
+        before = {tempo.measure: tempo.bpm for tempo in previous.tempos} if previous else {}
+        for tempo in current.tempos:
+            prior = f"{before[tempo.measure]:.0f} → " if tempo.measure in before else ""
+            tempos.append(f"Compás {tempo.measure} · {prior}{tempo.bpm:.0f} BPM")
+    else:
+        tempos.append("Se necesitan al menos dos intervalos emparejados dentro de un compás.")
+
+    if advice := feedback.recommendation:
+        click = "con metrónomo" if advice.use_metronome else "sin metrónomo"
+        recommendation = (f"{advice.reason} Compases {advice.first_measure}–{advice.last_measure} "
+                          f"a {advice.tempo_bpm:g} BPM, {click}.")
+    else:
+        recommendation = "El intento no presenta incidencias dentro de la tolerancia del ejercicio."
+    return header, [
+        ("Comparación de intentos", comparison),
+        (changes_title, differences),
+        ("Tempo por compás", tempos),
+        ("Qué practicar", [recommendation]),
+    ]

@@ -5,6 +5,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from math import ceil
+from pathlib import Path
 
 import mido
 
@@ -109,6 +110,14 @@ def read_midi_notes(midi: mido.MidiFile) -> MidiNotes:
                     del active_notes[key]
 
     return MidiNotes(tuple(notes), ticks_per_beat, tuple(meters), mido.tempo2bpm(initial_tempo))
+
+
+def load_reference_midi(path: Path) -> tuple[mido.MidiFile, MidiNotes]:
+    midi = mido.MidiFile(path)
+    score = read_midi_notes(midi)
+    if not score.notes:
+        raise ValueError("El archivo MIDI no contiene pulsaciones de notas.")
+    return midi, score
 
 
 def reference_fragment(

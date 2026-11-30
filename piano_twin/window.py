@@ -15,8 +15,9 @@ from .exercise import ExerciseEvaluation, ExerciseResult, ExerciseSettings, Exer
 from .keyboard import FULL_RANGE, YAMAHA_RANGE, PianoKeyboard
 from .metronome import Metronome
 from .midi import MIDI_ERRORS, MidiEvent, note_name
-from .midi_notes import read_midi_notes, reference_fragment
+from .midi_notes import load_reference_midi, reference_fragment
 from .practice import PracticeFeedback, PracticeTrainer
+from .practice_window import PracticeWindow
 from .recording import save_recording
 from .session import PianoSession, RecordingCapture
 
@@ -50,6 +51,8 @@ QPushButton#demo:hover { background: #99f2d4; }
 QPushButton:focus, QComboBox:focus { border: 1px solid #b0f7de; }
 """
 
+REFERENCE_LIBRARY = Path(__file__).resolve().parents[1] / "referencias_midi"
+
 
 class MainWindow(QWidget):
     def __init__(self):
@@ -64,11 +67,14 @@ class MainWindow(QWidget):
         self.take = None
         self.unsaved_take = False
         self.reference = None
+        self.reference_path = None
         self.reference_score = None
         self.exercise = None
+        self.practice_setup = None
         self.feedback = None
         self.evaluation = None
         self.metronome = None
+        self.recording_metronome = False
         data_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
         self.trainer = PracticeTrainer(Path(data_dir) / "intentos.sqlite3")
         self.result_dialog = ExerciseResult(self)
@@ -273,18 +279,26 @@ class MainWindow(QWidget):
                 self.take_status.setText("La toma no contiene notas para escuchar.")
             return
         if self.can_replace_take() and (self.session.device or self.demo_running):
-            self.result_dialog.hide()
-            self.session.start_recording()
-            self.take_status.setText("Grabando la interpretación…")
-            if self.exercise is not None and self.exercise.metronome:
-                try:
-                    if self.metronome is None:
-                        self.metronome = Metronome(self)
-                        self.metronome.audio_unavailable.connect(self.show_metronome_warning)
-                    self.metronome.start(self.exercise.tempo_bpm)
-                except OSError:
-                    self.show_metronome_warning()
-            self.update_take_controls()
+            self.start_recording()
+
+    def start_recording(self):
+        self.result_dialog.hide()
+        self.session.start_recording()
+        self.take_status.setText("Grabando la interpretación…")
+        self.recording_metronome = False
+        if self.exercise is not None and self.exercise.metronome:
+            self.start_metronome()
+        self.update_take_controls()
+
+    def start_metronome(self):
+        try:
+            if self.metronome is None:
+                self.metronome = Metronome(self)
+                self.metronome.audio_unavailable.connect(self.show_metronome_warning)
+            self.metronome.start(self.exercise.tempo_bpm)
+            self.recording_metronome = True
+        except OSError:
+            self.show_metronome_warning()
 
     @Slot(object)
     def on_recording_finished(self, midi):
@@ -308,7 +322,10 @@ class MainWindow(QWidget):
             return
         self.feedback = None
         self.result_dialog.hide()
-        self.evaluation = ExerciseEvaluation(self.trainer, self.reference, capture, self.exercise)
+        if self.practice_setup is not None and self.practice_setup.isVisible() and self.practice_setup.recording:
+            self.practice_setup.show_analysis()
+        settings = replace(self.exercise, metronome=self.recording_metronome)
+        self.evaluation = ExerciseEvaluation(self.trainer, self.reference, capture, settings)
         self.evaluation.signals.finished.connect(self.on_exercise_feedback)
         QThreadPool.globalInstance().start(self.evaluation)
         self.update_take_controls()
@@ -318,7 +335,10 @@ class MainWindow(QWidget):
         self.evaluation = None
         self.feedback = feedback
         self.update_take_controls()
-        if self.isVisible():
+        setup = self.practice_setup
+        if setup is not None and setup.isVisible() and setup.reviewing:
+            setup.show_feedback(feedback, self.exercise)
+        elif self.isVisible():
             self.show_exercise_result()
 
     @Slot()
@@ -375,32 +395,110 @@ class MainWindow(QWidget):
 
     @Slot()
     def load_reference(self):
-        reference_dir = Path(__file__).resolve().parents[1] / "referencias_midi"
         path, _ = QFileDialog.getOpenFileName(
-            self, "Cargar referencia MIDI", str(reference_dir), "Archivo MIDI (*.mid *.midi)"
+            self, "Cargar referencia MIDI", str(REFERENCE_LIBRARY), "Archivo MIDI (*.mid *.midi)"
         )
         if not path:
             return
 
         try:
-            midi = mido.MidiFile(path)
-            score = read_midi_notes(midi)
-            if not score.notes:
-                raise ValueError("El archivo MIDI no contiene pulsaciones de notas.")
+            midi, score = load_reference_midi(Path(path))
         except (OSError, EOFError, ValueError, KeyError) as error:
             QMessageBox.warning(self, "No se pudo cargar la referencia MIDI", str(error))
             return
 
-        self.reference = midi
-        self.reference_score = score
-        self.reference_status.setText(f"Referencia: {Path(path).name}")
+        self.set_reference(Path(path), midi, score)
         self.end_exercise()
+
+    def set_reference(self, path, midi, score):
+        self.reference = midi
+        self.reference_path = path
+        self.reference_score = score
+        self.reference_status.setText(f"Referencia: {path.name}")
 
     @Slot()
     def open_practice_mate(self):
-        if self.reference_score is None:
-            self.load_reference()
-        self.configure_exercise()
+        if self.practice_setup is not None:
+            if self.practice_setup.isVisible():
+                self.practice_setup.raise_()
+                self.practice_setup.activateWindow()
+                return
+            self.practice_setup.deleteLater()
+        setup = PracticeWindow(REFERENCE_LIBRARY, self.reference_path, self.exercise, self)
+        self.practice_setup = setup
+        setup.start_requested.connect(self.start_practice_attempt)
+        setup.connection_requested.connect(self.retry_practice_connection)
+        setup.finish_recording_requested.connect(self.toggle_recording)
+        setup.metronome_requested.connect(self.toggle_practice_metronome)
+        setup.repeat_requested.connect(self.repeat_practice_attempt)
+        setup.finish_requested.connect(self.finish_practice)
+        self.session.keys_changed.connect(setup.keyboard.set_velocities)
+        self.session.event_received.connect(setup.show_note)
+        setup.set_source(self.session.device is not None, self.demo_running)
+        setup.show()
+
+    @Slot()
+    def retry_practice_connection(self):
+        self.refresh_devices()
+        if self.session.device is None and not self.demo_running:
+            if self.devices.count() == 1 and self.session.recorder is None:
+                self.toggle_device()
+            if self.session.device is None:
+                text = ("Selecciona el puerto MIDI en el Gemelo y pulsa Conectar."
+                        if self.devices.count() > 1
+                        else "Conecta y enciende el Yamaha para volver a grabar.")
+                self.practice_setup.show_notice(text, retry=True)
+
+    @Slot()
+    def start_practice_attempt(self):
+        setup = self.practice_setup
+        if setup.reference is None:
+            return
+        if self.session.recorder is not None or self.session.playback.active or self.evaluation is not None:
+            setup.show_notice("Termina la toma o la reproducción activa y vuelve a intentarlo.")
+            return
+        path, midi, score = setup.reference
+        first, last = setup.first.value(), setup.last.value()
+        start, end = score.measure_start(first), score.measure_start(last + 1)
+        if not any(start <= note.tick < end for note in score.notes):
+            setup.show_notice("Elige compases que contengan notas.")
+            return
+        if self.session.device is None and not self.demo_running:
+            setup.show_notice("El piano está desconectado.", retry=True)
+            return
+        if not self.can_replace_take():
+            return
+        metronome = self.exercise.metronome if path == self.reference_path and self.exercise else False
+        self.set_reference(path, midi, score)
+        self.set_exercise(ExerciseSettings(first, last, setup.bpm.value(), metronome))
+        setup.keyboard.set_velocities(self.session.piano.velocities())
+        self.start_recording()
+        setup.show_recording(replace(self.exercise, metronome=bool(self.metronome and self.metronome.active)))
+
+    @Slot()
+    def toggle_practice_metronome(self):
+        if self.session.recorder is None or self.exercise is None:
+            return
+        if self.metronome is not None and self.metronome.active:
+            self.metronome.stop()
+        else:
+            self.start_metronome()
+        self.practice_setup.set_metronome(self.exercise.tempo_bpm,
+                                          bool(self.metronome and self.metronome.active))
+
+    @Slot(bool)
+    def repeat_practice_attempt(self, metronome: bool):
+        self.prepare_exercise_repeat(metronome)
+        if self.session.playback.active:
+            self.session.stop_playback()
+            self.update_controls()
+        self.practice_setup.show_preparation()
+        self.start_practice_attempt()
+
+    @Slot()
+    def finish_practice(self):
+        self.end_exercise()
+        self.practice_setup.close()
 
     @Slot()
     def configure_exercise(self):
@@ -509,6 +607,8 @@ class MainWindow(QWidget):
             default = ("Selecciona una entrada y pulsa Conectar." if self.devices.count()
                        else "Conecta el teclado por USB y pulsa Actualizar, o inicia la demo.")
         self.status.setText(detail or default)
+        if self.practice_setup is not None:
+            self.practice_setup.set_source(connected, self.demo_running)
         self.update_take_controls()
 
     def update_take_controls(self):
@@ -560,4 +660,6 @@ class MainWindow(QWidget):
             event.ignore()
             return
         self.stop_source()
+        if self.practice_setup is not None:
+            self.practice_setup.close()
         super().closeEvent(event)
