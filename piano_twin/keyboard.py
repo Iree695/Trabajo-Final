@@ -1,5 +1,7 @@
-"""Teclado de 88 teclas dibujado con Qt."""
+"""Maqueta de un teclado musical dibujada con Qt."""
 
+import json
+from pathlib import Path
 from time import monotonic
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Slot
@@ -9,19 +11,30 @@ from PySide6.QtWidgets import QWidget
 from .midi import note_name
 
 
-WHITE_NOTES = tuple(note for note in range(21, 109) if note % 12 not in (1, 3, 6, 8, 10))
+YAMAHA_MODEL = json.loads(
+    (Path(__file__).with_name("assets") / "psr_e343.json").read_text(encoding="utf-8")
+)
+YAMAHA_RANGE = (YAMAHA_MODEL["keyboard"]["first_note"], YAMAHA_MODEL["keyboard"]["last_note"])
+FULL_RANGE = (21, 108)
 RELEASE_SECONDS = 0.18
 
 
 class PianoKeyboard(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAccessibleName("Teclado virtual de 88 teclas")
         self.setMinimumHeight(130)
         self.active = {}
         self.releasing = {}
         self.animation = QTimer(self, interval=16)
         self.animation.timeout.connect(self.animate)
+        self.set_note_range(*YAMAHA_RANGE)
+
+    def set_note_range(self, first: int, last: int):
+        self.white_notes = tuple(
+            note for note in range(first, last + 1) if note % 12 not in (1, 3, 6, 8, 10)
+        )
+        self.setAccessibleName(f"Teclado virtual de {last - first + 1} teclas")
+        self.update()
 
     def sizeHint(self):
         return QSize(960, 230)
@@ -53,10 +66,10 @@ class PianoKeyboard(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         now = monotonic()
-        width = self.width() / len(WHITE_NOTES)
+        width = self.width() / len(self.white_notes)
         height = self.height() - 1
 
-        for index, note in enumerate(WHITE_NOTES):
+        for index, note in enumerate(self.white_notes):
             rect = QRectF(index * width + 0.5, 0.5, width - 1, height)
             self.draw_key(painter, rect, note, False, now)
             if note % 12 == 0:
@@ -65,8 +78,8 @@ class PianoKeyboard(QWidget):
                                  Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
                                  str(note // 12 - 1))
 
-        for index, note in enumerate(WHITE_NOTES[:-1]):
-            if WHITE_NOTES[index + 1] - note == 2:
+        for index, note in enumerate(self.white_notes[:-1]):
+            if self.white_notes[index + 1] - note == 2:
                 rect = QRectF((index + 1) * width - width * 0.31, 0.5,
                               width * 0.62, height * 0.61)
                 self.draw_key(painter, rect, note + 1, True, now)

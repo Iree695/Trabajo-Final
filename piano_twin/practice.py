@@ -7,6 +7,7 @@ from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from typing import Literal
 
@@ -57,6 +58,38 @@ class PracticeTrainer:
     def __init__(self, history_path: str | Path):
         self.history_path = Path(history_path)
 
+    def archive_capture(self, take: mido.MidiFile | None, source: str,
+                        interrupted: bool) -> int:
+        payload = None
+        consistency = "sin_eventos"
+        if take is not None:
+            stream = BytesIO()
+            take.save(file=stream)
+            payload = stream.getvalue()
+            sounding = any(message.type == "note_on" and message.velocity > 0
+                           for track in take.tracks for message in track)
+            consistency = "con_notas" if sounding else "sin_notas"
+        quality = "interrumpida" if interrupted else "cerrada"
+        self.history_path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.history_path)) as db, db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS captures (
+                    id INTEGER PRIMARY KEY,
+                    captured_at TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    quality TEXT NOT NULL,
+                    consistency TEXT NOT NULL,
+                    midi BLOB
+                )
+            """)
+            cursor = db.execute(
+                "INSERT INTO captures (captured_at, source, quality, consistency, midi) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                 source, quality, consistency, payload),
+            )
+            return cursor.lastrowid
+
     def evaluate(
         self,
         reference: mido.MidiFile,
@@ -69,6 +102,7 @@ class PracticeTrainer:
         metronome_enabled: bool = False,
         interrupted: bool = False,
         start_offset_seconds: float | None = None,
+        capture_id: int | None = None,
     ) -> PracticeFeedback:
         if interrupted:
             return PracticeFeedback(notice="La grabación se interrumpió. Vuelve a grabar el fragmento.")
@@ -90,33 +124,39 @@ class PracticeTrainer:
         current = PracticeAttempt(
             analysis, datetime.now(timezone.utc).isoformat(timespec="seconds"), metronome_enabled,
         )
-        previous = self._record_attempt(signature, current)
+        previous = self._record_attempt(signature, current, capture_id)
         changes = _compare_issues(previous.analysis.issues, analysis.issues) if previous else ()
         return PracticeFeedback(current, previous, changes, _recommend(analysis, first_measure))
 
-    def _record_attempt(self, signature: str, current: PracticeAttempt) -> PracticeAttempt | None:
+    def _record_attempt(
+        self, signature: str, current: PracticeAttempt, capture_id: int | None
+    ) -> PracticeAttempt | None:
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.history_path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS attempts (
                     id INTEGER PRIMARY KEY,
                     exercise_key TEXT NOT NULL,
                     recorded_at TEXT NOT NULL,
                     metronome INTEGER NOT NULL,
-                    analysis TEXT NOT NULL
+                    analysis TEXT NOT NULL,
+                    capture_id INTEGER
                 )
             """)
-            db.execute("BEGIN IMMEDIATE")
+            columns = {column[1] for column in db.execute("PRAGMA table_info(attempts)")}
+            if "capture_id" not in columns:
+                db.execute("ALTER TABLE attempts ADD COLUMN capture_id INTEGER")
             previous = db.execute(
                 "SELECT analysis, recorded_at, metronome FROM attempts "
                 "WHERE exercise_key = ? ORDER BY id DESC LIMIT 1",
                 (signature,),
             ).fetchone()
             db.execute(
-                "INSERT INTO attempts (exercise_key, recorded_at, metronome, analysis) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO attempts (exercise_key, recorded_at, metronome, analysis, capture_id) "
+                "VALUES (?, ?, ?, ?, ?)",
                 (signature, current.recorded_at, int(current.metronome_enabled),
-                 json.dumps(asdict(current.analysis))),
+                 json.dumps(asdict(current.analysis)), capture_id),
             )
         if previous is None:
             return None

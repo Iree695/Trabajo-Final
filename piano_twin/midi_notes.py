@@ -17,6 +17,7 @@ class MidiNote:
     tick: int
     start_seconds: float
     duration_seconds: float | None = None
+    end_tick: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +103,35 @@ def read_midi_notes(midi: mido.MidiFile) -> MidiNotes:
             elif queue := active_notes.get(key):
                 index = queue.popleft()
                 note = notes[index]
-                notes[index] = replace(note, duration_seconds=seconds - note.start_seconds)
+                notes[index] = replace(note, duration_seconds=seconds - note.start_seconds,
+                                       end_tick=tick)
                 if not queue:
                     del active_notes[key]
 
     return MidiNotes(tuple(notes), ticks_per_beat, tuple(meters), mido.tempo2bpm(initial_tempo))
+
+
+def reference_fragment(
+    score: MidiNotes, first_measure: int, last_measure: int, bpm: float,
+) -> mido.MidiFile:
+    """Reproduce el fragmento sobre el mismo tempo constante del análisis."""
+    start = score.measure_start(first_measure)
+    end = score.measure_start(last_measure + 1)
+    result = mido.MidiFile(type=0, ticks_per_beat=score.ticks_per_beat)
+    track = result.add_track()
+    track.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm)))
+    events = []
+    for note in score.notes:
+        if start <= note.tick < end:
+            onset = round(note.tick - start)
+            release_tick = note.end_tick if note.end_tick is not None else note.tick + 1
+            release = max(onset + 1, round(min(end, release_tick) - start))
+            events.append((onset, 1, mido.Message("note_on", channel=note.channel,
+                                                  note=note.pitch, velocity=note.velocity)))
+            events.append((release, 0, mido.Message("note_off", channel=note.channel,
+                                                    note=note.pitch)))
+    previous = 0
+    for tick, _, message in sorted(events, key=lambda event: event[:2]):
+        track.append(message.copy(time=tick - previous))
+        previous = tick
+    return result

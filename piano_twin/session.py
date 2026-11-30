@@ -15,6 +15,7 @@ from .recording import Recorder
 class RecordingCapture:
     midi: mido.MidiFile | None
     interrupted: bool
+    source: str = "sin entrada"
 
 
 class PianoSession(QObject):
@@ -31,6 +32,7 @@ class PianoSession(QObject):
         self.demo = Demo(self)
         self.playback = Playback(self)
         self.recorder = None
+        self._recording_source = "sin entrada"
         self.piano = PianoState()
         self._playback_piano = PianoState()
         self.device = None
@@ -51,6 +53,7 @@ class PianoSession(QObject):
         self.demo.start()
 
     def start_recording(self):
+        self._recording_source = self.device or "demo"
         self.recorder = Recorder(self.piano.held)
 
     def finish_recording(self, *, interrupted: bool = False) -> mido.MidiFile | None:
@@ -59,7 +62,7 @@ class PianoSession(QObject):
         recorder, self.recorder = self.recorder, None
         midi = recorder.finish()
         self.recording_finished.emit(midi)
-        self.recording_captured.emit(RecordingCapture(midi, interrupted))
+        self.recording_captured.emit(RecordingCapture(midi, interrupted, self._recording_source))
         return midi
 
     def start_playback(self, midi, *, keep_input: bool = False):

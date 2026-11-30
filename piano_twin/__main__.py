@@ -7,6 +7,8 @@ from .window import MainWindow
 
 def main() -> int:
     app = QApplication(sys.argv)
+    app.setOrganizationName("PracticeMate")
+    app.setApplicationName("PracticeMate")
     window = MainWindow()
     window.show()
     return app.exec()

@@ -1,19 +1,24 @@
 """Ventana principal del gemelo digital."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import mido
-from PySide6.QtCore import Qt, QTimer, Slot
+from PySide6.QtCore import QStandardPaths, QThreadPool, Qt, QTimer, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QVBoxLayout, QWidget,
 )
 
-from .keyboard import PianoKeyboard
+from .exercise import ExerciseEvaluation, ExerciseResult, ExerciseSettings, ExerciseSetup
+from .keyboard import FULL_RANGE, YAMAHA_RANGE, PianoKeyboard
+from .metronome import Metronome
 from .midi import MIDI_ERRORS, MidiEvent, note_name
+from .midi_notes import read_midi_notes, reference_fragment
+from .practice import PracticeFeedback, PracticeTrainer
 from .recording import save_recording
-from .session import PianoSession
+from .session import PianoSession, RecordingCapture
 
 
 STYLE = """
@@ -49,6 +54,16 @@ class MainWindow(QWidget):
         self.take = None
         self.unsaved_take = False
         self.reference = None
+        self.reference_score = None
+        self.exercise = None
+        self.feedback = None
+        self.evaluation = None
+        self.metronome = None
+        data_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+        self.trainer = PracticeTrainer(Path(data_dir) / "intentos.sqlite3")
+        self.result_dialog = ExerciseResult(self)
+        self.result_dialog.apply_recommendation.connect(self.apply_exercise_recommendation)
+        self.result_dialog.prepare_repeat.connect(self.prepare_exercise_repeat)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(26, 22, 26, 22)
@@ -113,17 +128,35 @@ class MainWindow(QWidget):
         self.reference_status.setWordWrap(True)
         midi_row.addWidget(self.reference_status, 1)
         take_layout.addLayout(midi_row)
+        exercise_row = QHBoxLayout()
+        self.exercise_button = QPushButton("Configurar ejercicio")
+        self.preview_button = QPushButton("Escuchar fragmento")
+        self.end_exercise_button = QPushButton("Salir del ejercicio")
+        self.result_button = QPushButton("Ver resultado")
+        self.exercise_status = QLabel("Modo libre")
+        self.exercise_status.setWordWrap(True)
+        for button in (self.exercise_button, self.preview_button,
+                       self.end_exercise_button, self.result_button):
+            exercise_row.addWidget(button)
+        exercise_row.addWidget(self.exercise_status, 1)
+        take_layout.addLayout(exercise_row)
         layout.addWidget(take_panel)
 
         self.keyboard = PianoKeyboard()
         layout.addWidget(self.keyboard, 1)
         footer = QHBoxLayout()
+        self.keyboard_view = QComboBox()
+        self.keyboard_view.setAccessibleName("Rango de la maqueta del teclado")
+        self.keyboard_view.addItem("Yamaha PSR-E343 · 61 teclas", YAMAHA_RANGE)
+        self.keyboard_view.addItem("Teclado completo · 88 teclas", FULL_RANGE)
+        self.keyboard_view.currentIndexChanged.connect(self.update_keyboard_view)
         self.mode = QLabel()
         self.mode.setObjectName("mode")
         self.last_note = QLabel()
         self.last_note.setProperty("muted", True)
         self.last_note.setAlignment(Qt.AlignmentFlag.AlignRight)
         footer.addWidget(self.mode)
+        footer.addWidget(self.keyboard_view)
         footer.addWidget(self.last_note, 1)
         layout.addLayout(footer)
 
@@ -135,9 +168,14 @@ class MainWindow(QWidget):
         self.play_button.clicked.connect(self.toggle_playback)
         self.open_button.clicked.connect(self.open_midi)
         self.reference_button.clicked.connect(self.load_reference)
+        self.exercise_button.clicked.connect(self.configure_exercise)
+        self.preview_button.clicked.connect(self.preview_exercise)
+        self.end_exercise_button.clicked.connect(self.end_exercise)
+        self.result_button.clicked.connect(self.show_exercise_result)
         self.session.keys_changed.connect(self.keyboard.set_velocities)
         self.session.event_received.connect(self.show_note)
         self.session.recording_finished.connect(self.on_recording_finished)
+        self.session.recording_captured.connect(self.on_exercise_capture)
         self.session.playback_finished.connect(self.on_playback_finished)
         self.session.playback.audio_unavailable.connect(self.update_controls)
         self.monitor = QTimer(self, interval=2000)
@@ -217,8 +255,17 @@ class MainWindow(QWidget):
                 self.take_status.setText("La toma no contiene notas para escuchar.")
             return
         if self.can_replace_take() and (self.session.device or self.demo_running):
+            self.result_dialog.hide()
             self.session.start_recording()
             self.take_status.setText("Grabando la interpretación…")
+            if self.exercise is not None and self.exercise.metronome:
+                try:
+                    if self.metronome is None:
+                        self.metronome = Metronome(self)
+                        self.metronome.audio_unavailable.connect(self.show_metronome_warning)
+                    self.metronome.start(self.exercise.tempo_bpm)
+                except OSError:
+                    self.show_metronome_warning()
             self.update_take_controls()
 
     @Slot(object)
@@ -230,6 +277,31 @@ class MainWindow(QWidget):
         else:
             self.take_status.setText("La grabación terminó sin eventos MIDI.")
         self.update_take_controls()
+
+    @Slot()
+    def show_metronome_warning(self):
+        self.take_status.setText("Grabando la interpretación. El clic del metrónomo no está disponible.")
+
+    @Slot(object)
+    def on_exercise_capture(self, capture: RecordingCapture):
+        if self.metronome is not None:
+            self.metronome.stop()
+        if self.exercise is None:
+            return
+        self.feedback = None
+        self.result_dialog.hide()
+        self.evaluation = ExerciseEvaluation(self.trainer, self.reference, capture, self.exercise)
+        self.evaluation.signals.finished.connect(self.on_exercise_feedback)
+        QThreadPool.globalInstance().start(self.evaluation)
+        self.update_take_controls()
+
+    @Slot(object)
+    def on_exercise_feedback(self, feedback: PracticeFeedback):
+        self.evaluation = None
+        self.feedback = feedback
+        self.update_take_controls()
+        if self.isVisible():
+            self.show_exercise_result()
 
     @Slot()
     def save_take(self):
@@ -294,20 +366,71 @@ class MainWindow(QWidget):
 
         try:
             midi = mido.MidiFile(path)
-            if midi.type not in (0, 1) or midi.ticks_per_beat <= 0:
-                raise ValueError("Usa un MIDI de tipo 0 o 1 con división por pulsos.")
-            if not any(
-                message.type == "note_on" and message.velocity > 0
-                for track in midi.tracks
-                for message in track
-            ):
+            score = read_midi_notes(midi)
+            if not score.notes:
                 raise ValueError("El archivo MIDI no contiene pulsaciones de notas.")
         except (OSError, EOFError, ValueError, KeyError) as error:
             QMessageBox.warning(self, "No se pudo cargar la referencia MIDI", str(error))
             return
 
         self.reference = midi
+        self.reference_score = score
         self.reference_status.setText(f"Referencia: {Path(path).name}")
+        self.end_exercise()
+
+    @Slot()
+    def configure_exercise(self):
+        score = self.reference_score
+        if score is None:
+            return
+        max_measure = score.position(score.notes[-1].tick).measure
+        first = score.position(score.notes[0].tick).measure
+        settings = self.exercise or ExerciseSettings(first, min(first + 1, max_measure),
+                                                     score.initial_bpm)
+        dialog = ExerciseSetup(settings, max_measure, self)
+        if dialog.exec():
+            settings = dialog.settings()
+            start = score.measure_start(settings.first_measure)
+            end = score.measure_start(settings.last_measure + 1)
+            if not any(start <= note.tick < end for note in score.notes):
+                QMessageBox.warning(self, "Fragmento vacío", "Elige compases que contengan notas.")
+                return
+            self.set_exercise(settings)
+
+    def set_exercise(self, settings: ExerciseSettings | None):
+        self.exercise = settings
+        self.feedback = None
+        self.result_dialog.hide()
+        self.update_take_controls()
+
+    @Slot()
+    def end_exercise(self):
+        self.set_exercise(None)
+
+    @Slot()
+    def preview_exercise(self):
+        exercise = self.exercise
+        if exercise is not None:
+            midi = reference_fragment(self.reference_score, exercise.first_measure,
+                                      exercise.last_measure, exercise.tempo_bpm)
+            self.play_midi(midi, "el fragmento de referencia", keep_input=True)
+
+    @Slot()
+    def show_exercise_result(self):
+        if self.feedback is not None and self.exercise is not None:
+            self.result_dialog.show_feedback(self.feedback, self.exercise)
+
+    @Slot()
+    def apply_exercise_recommendation(self):
+        advice = self.feedback.recommendation if self.feedback is not None else None
+        if advice is not None:
+            self.set_exercise(ExerciseSettings(advice.first_measure, advice.last_measure,
+                                              advice.tempo_bpm, advice.use_metronome))
+
+    @Slot(bool)
+    def prepare_exercise_repeat(self, metronome: bool):
+        if self.exercise is not None:
+            self.set_exercise(replace(self.exercise, metronome=metronome))
 
     def play_midi(self, midi, label, *, keep_input=False):
         if not keep_input:
@@ -368,13 +491,30 @@ class MainWindow(QWidget):
         recording = self.session.recorder is not None
         playing = self.session.playback.active
         live = self.session.device is not None or self.demo_running
-        self.record_button.setEnabled(live and not playing)
+        busy = self.evaluation is not None
+        exercise = self.exercise
+        self.record_button.setEnabled(live and not playing and not busy)
         self.record_button.setText("Detener grabación" if recording else "Grabar")
         self.save_button.setEnabled(self.take is not None and not recording)
         self.play_button.setEnabled(playing or (self.take is not None and not recording))
         self.play_button.setText("Detener reproducción" if playing else "Reproducir toma")
         self.open_button.setEnabled(not recording)
-        self.reference_button.setEnabled(not recording)
+        editable = not recording and not busy
+        self.reference_button.setEnabled(editable)
+        self.exercise_button.setEnabled(editable and self.reference is not None)
+        self.preview_button.setEnabled(editable and exercise is not None and not playing)
+        self.end_exercise_button.setEnabled(editable and exercise is not None)
+        self.result_button.setEnabled(editable and self.feedback is not None)
+        if busy:
+            self.exercise_status.setText("Analizando la toma…")
+        elif exercise is not None:
+            click = "con metrónomo" if exercise.metronome else "sin metrónomo"
+            self.exercise_status.setText(
+                f"Compases {exercise.first_measure}–{exercise.last_measure} "
+                f"· {exercise.tempo_bpm:g} BPM · {click}"
+            )
+        else:
+            self.exercise_status.setText("Modo libre")
 
     @Slot(object)
     def show_note(self, event: MidiEvent):
@@ -385,8 +525,12 @@ class MainWindow(QWidget):
                 f"Velocidad MIDI  {message.velocity}/127"
             )
 
+    @Slot(int)
+    def update_keyboard_view(self, _index: int):
+        self.keyboard.set_note_range(*self.keyboard_view.currentData())
+
     def closeEvent(self, event: QCloseEvent):
-        self.session.finish_recording()
+        self.session.finish_recording(interrupted=True)
         if not self.can_replace_take():
             event.ignore()
             return

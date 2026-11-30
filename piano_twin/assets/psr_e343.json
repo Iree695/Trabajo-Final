@@ -1,0 +1,19 @@
+{
+  "asset_id": "yamaha.psr_e343",
+  "manufacturer": "Yamaha",
+  "model": "PSR-E343",
+  "keyboard": {
+    "count": 61,
+    "first_note": 36,
+    "last_note": 96,
+    "white_count": 36,
+    "black_count": 25,
+    "touch_response": true,
+    "tag_pattern": "yamaha.psr_e343.tecla.{nota_midi}"
+  },
+  "interface": "USB TO HOST / MIDI",
+  "configuration": {
+    "voice": "Grand Piano",
+    "transpose_semitones": 0
+  }
+}
