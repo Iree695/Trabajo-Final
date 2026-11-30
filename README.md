@@ -4,6 +4,14 @@ La aplicación representa el **Yamaha PSR-E343**, con 61 teclas, conectado por U
 
 La [memoria del gemelo](ENTREGA_GEMELO.md) recoge el alcance, la arquitectura y el estado de las pruebas.
 
+## Carpetas del proyecto
+
+| Carpeta | Contenido |
+| --- | --- |
+| [`piano_twin/`](piano_twin/) | Gemelo y recursos MIDI compartidos. Ventana principal, captura, maqueta Yamaha, demo, grabación y reproducción. El botón **PracticeMate** abre la otra ventana y le da acceso a la misma sesión MIDI. |
+| [`practice_mate/`](practice_mate/) | Ventana con **Preparar ejercicio**, **Grabando ejercicio** y **Resultados**. Contiene el análisis, el historial, las recomendaciones y el metrónomo. |
+| [`referencias_midi/`](referencias_midi/) | Biblioteca de ejercicios MIDI que se pueden cargar desde ambas ventanas. |
+
 ## Ejecutar en Windows
 
 Abre PowerShell y entra en la carpeta del proyecto:

@@ -1,4 +1,4 @@
-"""Metrónomo local con clic audible y pulsos para la interfaz."""
+"""Metrónomo de PracticeMate con clic audible y pulsos para la interfaz."""
 
 import wave
 from array import array

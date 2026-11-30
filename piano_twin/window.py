@@ -11,13 +11,14 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .exercise import ExerciseEvaluation, ExerciseResult, ExerciseSettings, ExerciseSetup
+from practice_mate.exercise import ExerciseEvaluation, ExerciseResult, ExerciseSettings, ExerciseSetup
+from practice_mate.metronome import Metronome
+from practice_mate.practice import PracticeFeedback, PracticeTrainer
+from practice_mate.window import PracticeWindow
+
 from .keyboard import FULL_RANGE, YAMAHA_RANGE, PianoKeyboard
-from .metronome import Metronome
 from .midi import MIDI_ERRORS, MidiEvent, note_name
 from .midi_notes import load_reference_midi, reference_fragment
-from .practice import PracticeFeedback, PracticeTrainer
-from .practice_window import PracticeWindow
 from .recording import save_recording
 from .session import PianoSession, RecordingCapture
 

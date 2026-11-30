@@ -9,10 +9,11 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
+from piano_twin.keyboard import PianoKeyboard
+from piano_twin.midi import MidiEvent, note_name
+from piano_twin.midi_notes import load_reference_midi
+
 from .exercise import ExerciseSettings, exercise_feedback_sections
-from .keyboard import PianoKeyboard
-from .midi import MidiEvent, note_name
-from .midi_notes import load_reference_midi
 from .practice import PracticeFeedback
 
 

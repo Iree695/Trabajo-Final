@@ -8,7 +8,7 @@ from math import ceil, isfinite
 from statistics import median
 from typing import Literal
 
-from .midi_notes import MidiNote, MidiNotes, MusicalPosition
+from piano_twin.midi_notes import MidiNote, MidiNotes, MusicalPosition
 
 
 CHORD_WINDOW_SECONDS = 0.035

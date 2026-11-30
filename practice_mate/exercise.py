@@ -10,7 +10,8 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QTextEdit, QVBoxLayout,
 )
 
-from .midi import note_name
+from piano_twin.midi import note_name
+
 from .practice import PracticeFeedback
 
 

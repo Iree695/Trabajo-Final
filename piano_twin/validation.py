@@ -8,7 +8,8 @@ from statistics import mean
 
 import mido
 
-from .analysis import compare_performance
+from practice_mate.analysis import compare_performance
+
 from .midi_notes import read_midi_notes
 
 

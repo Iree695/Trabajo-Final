@@ -14,13 +14,13 @@ from PySide6.QtCore import QElapsedTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
-from piano_twin.analysis import compare_performance
 from piano_twin.keyboard import FULL_RANGE, YAMAHA_RANGE, PianoKeyboard
 from piano_twin.midi import MidiEvent
 from piano_twin.midi_notes import read_midi_notes, reference_fragment
-from piano_twin.practice import PracticeTrainer
 from piano_twin.validation import validate
 from piano_twin.window import MainWindow
+from practice_mate.analysis import compare_performance
+from practice_mate.practice import PracticeTrainer
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "referencias_midi" / "Ejercicio_de_validacion.mid"

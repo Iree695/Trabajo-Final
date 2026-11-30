@@ -13,9 +13,10 @@ from typing import Literal
 
 import mido
 
+from piano_twin.midi import note_name
+from piano_twin.midi_notes import MidiNotes, MusicalPosition, read_midi_notes
+
 from .analysis import AnalysisResult, MeasureTempo, NoteIssue, compare_performance
-from .midi import note_name
-from .midi_notes import MidiNotes, MusicalPosition, read_midi_notes
 
 
 MIN_TIMING_CHANGE_MS = 20
