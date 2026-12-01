@@ -9,6 +9,7 @@ import mido
 
 from piano_twin.midi_notes import load_reference_midi, reference_fragment
 from piano_twin.recording import TEMPO, TICKS_PER_BEAT
+from practice_mate.feedback_text import issue_counts
 from practice_mate.practice import PracticeTrainer
 
 
@@ -95,7 +96,12 @@ def run_request(raw, *, workdir=None, history_dir=None):
                     interrupted=request["interrupted"], capture_id=capture_id, auto_expand=True,
                     start_offset_seconds=request.get("startOffsetSeconds"),
                 )
-                response["feedback"] = asdict(result)
+                feedback = asdict(result)
+                for key, attempt in (("current", result.current), ("previous", result.previous)):
+                    if attempt is not None:
+                        counts = issue_counts(attempt.analysis.issues)
+                        feedback[key]["counts"] = asdict(counts) | {"notes": counts.notes}
+                response["feedback"] = feedback
         case _:
             raise ValueError("Operación de MIDI desconocida.")
     return json.dumps(response, ensure_ascii=False)

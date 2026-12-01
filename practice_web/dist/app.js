@@ -46,7 +46,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=13");
+    engine = new Worker("./engine.worker.js?v=14");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -708,12 +708,6 @@ function listSection(title, entries, className = "card") {
     return section;
 }
 
-function issueCounts(attempt) {
-    const all = attempt.analysis.issues;
-    const notes = all.filter(issue => issue.kind === "missing" || issue.kind === "extra").length;
-    return [notes, all.length - notes];
-}
-
 function renderCorrections(feedback) {
     const section = element("section", "", "card corrections");
     section.append(element("h2", feedback.previous ? "Qué cambió" : "Qué corregir"));
@@ -779,19 +773,19 @@ function renderFeedback(feedback) {
         cell.scope = "col";
         header.append(cell);
     }
-    const scores = issueCounts(current);
-    const old = previous ? issueCounts(previous) : null;
+    const scores = current.counts;
+    const old = previous?.counts;
     const body = table.createTBody();
-    for (const [index, label] of ["Errores de nota", "Errores de ritmo"].entries()) {
+    for (const [kind, label] of [["notes", "Errores de nota"], ["rhythm", "Errores de ritmo"]]) {
         const row = body.insertRow();
         row.insertCell().textContent = label;
-        if (old) row.insertCell().textContent = old[index];
-        row.insertCell().textContent = scores[index];
+        if (old) row.insertCell().textContent = old[kind];
+        row.insertCell().textContent = scores[kind];
     }
     comparison.append(table);
-    if (scores[0]) {
-        const missing = result.issues.filter(issue => issue.kind === "missing").length;
-        comparison.append(element("p", `Notas que faltaron · ${missing}. Notas de más · ${scores[0] - missing}.`));
+    if (scores.notes) {
+        comparison.append(element("p", `Notas equivocadas · ${scores.wrong}. ` +
+            `Notas que faltaron · ${scores.missing}. Notas de más · ${scores.extra}.`));
     }
     if (result.partial_scope?.length) {
         comparison.append(element("p", `Parte reconocida. Coincidieron ${result.matched_notes} de las ` +

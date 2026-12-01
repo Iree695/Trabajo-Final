@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QTextEdit, QVBoxLayout,
 )
 
+from .feedback_text import issue_counts
 from .practice import PracticeFeedback
 
 
@@ -132,11 +133,9 @@ def exercise_feedback_sections(feedback: PracticeFeedback, settings: ExerciseSet
     previous = feedback.previous.analysis if feedback.previous else None
     comparison = []
     if previous is not None:
-        previous_notes = sum(issue.kind in ("missing", "extra") for issue in previous.issues)
-        current_notes = sum(issue.kind in ("missing", "extra") for issue in current.issues)
-        comparison.append(f"Errores de nota: {previous_notes} → {current_notes}.")
-        comparison.append(f"Errores de ritmo: {len(previous.issues) - previous_notes}"
-                          f" → {len(current.issues) - current_notes}.")
+        before, now = issue_counts(previous.issues), issue_counts(current.issues)
+        comparison.append(f"Errores de nota: {before.notes} → {now.notes}.")
+        comparison.append(f"Errores de ritmo: {before.rhythm} → {now.rhythm}.")
         comparison.append(f"Notas emparejadas: {previous.matched_notes}/{previous.reference_notes}"
                           f" → {current.matched_notes}/{current.reference_notes}.")
         previous_click = "con" if feedback.previous.metronome_enabled else "sin"

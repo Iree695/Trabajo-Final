@@ -344,7 +344,9 @@ def _recommend(result: AnalysisResult, first_measure: int) -> Recommendation | N
     if tempo_advice:
         return tempo_advice
 
-    counts = Counter(issue.position.measure for issue in result.issues)
+    replacements = set(note_substitutions([(issue, "") for issue in result.issues]).values())
+    counts = Counter(issue.position.measure for index, issue in enumerate(result.issues)
+                     if index not in replacements)
     if not counts:
         return None
     measure, _ = counts.most_common(1)[0]

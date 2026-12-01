@@ -10,8 +10,9 @@ import mido
 
 from piano_twin.midi_notes import Meter, MusicalPosition, read_midi_notes
 from practice_mate.analysis import NoteIssue, compare_performance
-from practice_mate.feedback_text import CorrectionGroup, correction_groups
+from practice_mate.feedback_text import CorrectionGroup, IssueCounts, correction_groups, issue_counts
 from practice_mate.practice import PracticeTrainer
+from practice_web.web_engine import run_request
 
 
 UPPER = (64, 65, 67, 69, 67, 65, 64, 62)
@@ -51,11 +52,14 @@ class PartialPracticeTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
             result = trainer.evaluate(reference, take, start_offset_seconds=0)
+            corrected = trainer.evaluate(reference, reference, start_offset_seconds=0)
 
         self.assertEqual(result.corrections, (
             CorrectionGroup(1, 2, ("Faltó Re de la octava 4. Toca esa nota.",)),
             CorrectionGroup(1, 4, ("Cambia Sol por Fa.",)),
         ))
+        self.assertEqual(issue_counts(result.current.analysis.issues), IssueCounts(1, 1, 0, 0))
+        self.assertEqual(corrected.corrections[-1].instructions, ("Esta vez tocaste Fa en lugar de Sol.",))
 
     def test_wrong_octave_and_ambiguous_chord_have_specific_corrections(self):
         position = MusicalPosition(1, 1)
@@ -68,6 +72,30 @@ class PartialPracticeTests(unittest.TestCase):
         self.assertEqual(list(correction_groups((expected, octave, another_extra)))[0].instructions,
                          ("Faltó Do de la octava 4. Toca esa nota.",
                           "Evita tocar Do de más.", "Evita tocar Sol de más."))
+        self.assertEqual(issue_counts((expected, octave, another_extra)), IssueCounts(0, 1, 2, 0))
+
+    def test_web_comparison_counts_one_wrong_note_instead_of_two_pitch_errors(self):
+        melody = (60, 62, 64, 65, 69, 71, 72, 74)
+        with TemporaryDirectory() as folder:
+            workdir = Path(folder)
+            make_take((0, melody)).save(workdir / "reference.mid")
+            request = {
+                "action": "capture", "exercise": {"first": 1, "last": 2, "tempo": 120, "metronome": False},
+                "history": "test-notes", "source": "virtual", "interrupted": False, "startOffsetSeconds": 0,
+                "duration": 4000,
+            }
+            for pitches in ((60, None, 64, *melody[3:]), (60, 66, 64, *melody[3:])):
+                request["events"] = [event for index, pitch in enumerate(pitches) if pitch is not None
+                                     for event in ([index * 500, [144, pitch, 64]],
+                                                   [index * 500 + 200, [128, pitch, 0]])]
+                feedback = json.loads(run_request(json.dumps(request), workdir=workdir))["feedback"]
+
+        self.assertEqual(feedback["previous"]["counts"],
+                         {"notes": 1, "wrong": 0, "missing": 1, "extra": 0, "rhythm": 0})
+        self.assertEqual(feedback["current"]["counts"],
+                         {"notes": 1, "wrong": 1, "missing": 0, "extra": 0, "rhythm": 0})
+        self.assertEqual(feedback["corrections"][0]["instructions"],
+                         ["Esto apareció en esta toma. Cambia Fa sostenido por Re."])
 
     def test_one_part_reports_its_omission_and_tracks_its_correction(self):
         reference = make_take((0, UPPER), (1, LOWER))
