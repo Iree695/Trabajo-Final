@@ -179,7 +179,7 @@ class WindowTests(unittest.TestCase):
         self._finish_attempt(synthetic_take(omit=2))
         dialog = self.window.result_dialog
         self.assertIn("Compás 1", dialog.details.toPlainText())
-        self.assertIn("Pulso 3. Añade la nota Mi.", dialog.details.toPlainText())
+        self.assertIn("Pulso 3. Faltó Mi de la octava 4.", dialog.details.toPlainText())
         self.assertTrue(dialog.apply_button.isEnabled())
         dialog.without_click.click()
         self._finish_attempt(synthetic_take())

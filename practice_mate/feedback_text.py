@@ -36,8 +36,11 @@ def _instruction(issue, status, replacement):
             "late": f"Esta vez tocaste {note} a tiempo.",
         }[issue.kind]
 
+    if issue.kind == "missing" and replacement is None:
+        start = "Esta vez faltó" if status == "new" else "Faltó"
+        return f"{start} {note} de la octava {issue.pitch // 12 - 1}. Toca esa nota."
+
     text = (f"Cambia {simple_note(replacement.pitch)} por {note}." if replacement else {
-        "missing": f"Añade la nota {note}.",
         "extra": f"Evita tocar {note} de más.",
         "early": f"Toca {note} un poco después.",
         "late": f"Toca {note} un poco antes.",

@@ -92,6 +92,26 @@ class PartialPracticeTests(unittest.TestCase):
         self.assertEqual((result.matched_notes, result.reference_notes), (6, 6))
         self.assertTrue(result.partial_scope)
 
+    def test_recognized_voices_keep_omissions_even_if_another_part_has_a_match(self):
+        accompaniment = (74, 75, 76, 77, 78, 79, 80, 81)
+        reference = make_take((0, UPPER), (1, LOWER), (2, accompaniment))
+        complete = make_take((0, UPPER), (0, LOWER))
+        incomplete = make_take((0, (*UPPER[:2], None, *UPPER[3:])),
+                               (0, (None, *LOWER[1:-1], None)),
+                               (0, (None, None, None, 77)))
+        with TemporaryDirectory() as folder:
+            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
+            baseline = trainer.evaluate(reference, complete).current
+            feedback = trainer.evaluate(reference, incomplete)
+            self.assertEqual(feedback.previous, baseline)
+            result = feedback.current.analysis
+            self.assertEqual((result.reference_notes, result.matched_notes), (16, 13))
+            self.assertCountEqual([issue.pitch for issue in result.issues if issue.kind == "missing"], [67, 48, 48])
+            self.assertEqual([issue.pitch for issue in result.issues if issue.kind == "extra"], [77])
+            self.assertFalse(any(issue.kind in ("early", "late") for issue in result.issues))
+            self.assertTrue(any("Esta vez faltó Sol de la octava 4." in text
+                                for group in feedback.corrections for text in group.instructions))
+
     def test_partial_analysis_accepts_forty_percent_with_enough_matches_across_the_piece(self):
         melody = (*UPPER, 64, 67, 69, 71)
         reference = read_midi_notes(make_take((0, melody), (1, (*LOWER, 48, 50, 52, 48))))

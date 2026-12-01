@@ -9,7 +9,7 @@ function sync(runtime, load) {
 async function openRuntime() {
     importScripts(`${RUNTIME}pyodide.js`);
     const runtime = await loadPyodide({ indexURL: RUNTIME });
-    const bundle = await fetch("./engine.zip?v=11");
+    const bundle = await fetch("./engine.zip?v=12");
     if (!bundle.ok) throw new Error("No se pudo cargar el análisis MIDI.");
     runtime.FS.writeFile("/engine.zip", new Uint8Array(await bundle.arrayBuffer()));
     runtime.runPython("import sys; sys.path.insert(0, '/engine.zip')");

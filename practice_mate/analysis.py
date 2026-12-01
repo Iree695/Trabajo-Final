@@ -185,8 +185,9 @@ def _reference_onsets(notes, start_tick, seconds_per_tick):
     return onsets
 
 
-def _reliable_match(expected, aligned, count, recorded_count):
-    if not aligned or count < MIN_MATCH_FRACTION * max(len(expected), recorded_count):
+def _reliable_match(expected, aligned, count, recorded_count, *, take_fraction=MIN_MATCH_FRACTION):
+    minimum = max(MIN_MATCH_FRACTION * len(expected), take_fraction * recorded_count)
+    if not aligned or count < minimum:
         return False
     first, last = _matched_tick_range(aligned)
     midpoint = (expected[0][1].tick + expected[-1][1].tick) / 2
@@ -199,6 +200,12 @@ def _matched_tick_range(aligned):
 
 def _partial_evidence(aligned, matches):
     return len(aligned) >= 3 and len({note.pitch for _, note in matches.values()}) >= 2
+
+
+def _partial_take_fraction(count, aligned):
+    if count >= MIN_PARTIAL_MATCHED_NOTES and len(aligned) >= 4:
+        return MIN_PARTIAL_TAKE_FRACTION
+    return MIN_MATCH_FRACTION
 
 
 def _supports_diagnostic(part, aligned, matches, recorded_count):
@@ -254,18 +261,19 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
     for candidate in candidates:
         part, part_alignment, part_matches = candidate
         count = len(part_matches)
-        if count > best_count and _reliable_match(part, part_alignment, count, recorded_count):
+        fraction = _partial_take_fraction(count, part_alignment) if infer_from_matches else MIN_MATCH_FRACTION
+        if count > best_count and _reliable_match(part, part_alignment, count, recorded_count, take_fraction=fraction):
             best, best_count = candidate, count
         elif (infer_from_matches and count > diagnostic_count
               and _supports_diagnostic(part, part_alignment, part_matches, recorded_count)):
             diagnostic, diagnostic_count = candidate, count
 
-    if not infer_from_matches or len(matches) <= best_count:
+    # Una parte identificada permite conservar también sus notas que faltan.
+    if best is not None or not infer_from_matches:
         return best, diagnostic
     is_polyphonic = len(channels) > 1 or any(len(onset.notes) > 1 for onset, _ in aligned)
     pitch_count = len({note.pitch for _, note in matches.values()})
-    fraction = (MIN_PARTIAL_TAKE_FRACTION if len(matches) >= MIN_PARTIAL_MATCHED_NOTES and len(aligned) >= 4
-                else MIN_MATCH_FRACTION)
+    fraction = _partial_take_fraction(len(matches), aligned)
     if is_polyphonic and len(matches) >= fraction * recorded_count and len(aligned) >= 3 and pitch_count >= 3:
         first, last = _matched_tick_range(aligned)
         span = expected[-1][1].tick - expected[0][1].tick
