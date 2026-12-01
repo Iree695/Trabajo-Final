@@ -10,6 +10,7 @@ La [memoria del gemelo](ENTREGA_GEMELO.md) recoge el alcance, la arquitectura y 
 | --- | --- |
 | [`piano_twin/`](piano_twin/) | Gemelo y recursos MIDI compartidos. Ventana principal, captura, maqueta Yamaha, demo, grabación y reproducción. El botón **PracticeMate** abre la otra ventana y le da acceso a la misma sesión MIDI. |
 | [`practice_mate/`](practice_mate/) | Ventana con **Preparar ejercicio**, **Grabando ejercicio** y **Resultados**. Contiene el análisis, el historial, las recomendaciones y el metrónomo. |
+| [`practice_web/`](practice_web/) | Versión para navegador del Gemelo y PracticeMate. Reutiliza el análisis de Python y recibe el MIDI del ordenador que abre la web. |
 | [`referencias_midi/`](referencias_midi/) | Biblioteca de ejercicios MIDI que se pueden cargar desde ambas ventanas. |
 
 ## Ejecutar en Windows

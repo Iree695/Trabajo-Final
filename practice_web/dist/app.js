@@ -1,0 +1,789 @@
+import { PianoAudio } from "./audio.js";
+
+const $ = id => document.getElementById(id);
+const audio = new PianoAudio();
+const engine = new Worker("./engine.worker.js");
+const pending = new Map();
+const references = new Map();
+const noteNames = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"];
+const computerKeys = new Map([...("asdfghjk")].map((key, index) => [key, [60, 62, 64, 65, 67, 69, 71, 72][index]]));
+const virtualHeld = new Map();
+const pressed = new Map();
+const listening = new Map();
+const pedals = new Set();
+const keyboardElements = new Map();
+
+let requestID = 0;
+let midiAccess;
+let midiPort;
+let wantsMIDI = false;
+let view = "gemelo";
+let source = "none";
+let take;
+let capture;
+let playback;
+let metronome;
+let processing = false;
+let history = loadHistory();
+
+function newHistoryID() {
+    return crypto.randomUUID();
+}
+
+function loadHistory() {
+    try {
+        const stored = localStorage.getItem("practicemate-session");
+        if (stored && /^[a-z0-9-]{1,60}$/.test(stored)) return stored;
+        const created = newHistoryID();
+        localStorage.setItem("practicemate-session", created);
+        return created;
+    } catch {
+        return newHistoryID();
+    }
+}
+
+engine.onmessage = ({ data: { id, result, error } }) => {
+    const request = pending.get(id);
+    if (!request) return;
+    pending.delete(id);
+    if (error) request.reject(new Error(error));
+    else request.resolve(result);
+};
+
+engine.onerror = () => {
+    for (const request of pending.values()) request.reject(new Error("No se pudo iniciar el análisis MIDI."));
+    pending.clear();
+};
+
+function analyze(action, settings = {}, files = {}) {
+    return new Promise((resolve, reject) => {
+        const id = ++requestID;
+        const timeout = setTimeout(() => {
+            pending.delete(id);
+            reject(new Error("El análisis está tardando demasiado. Recarga la página y vuelve a intentar."));
+        }, 45000);
+        pending.set(id, {
+            resolve: result => { clearTimeout(timeout); resolve(result); },
+            reject: error => { clearTimeout(timeout); reject(error); },
+        });
+        engine.postMessage({ id, action, settings, ...files });
+    });
+}
+
+function showNotice(message = "", informational = false) {
+    $("notice").textContent = message;
+    $("notice").hidden = !message;
+    $("notice").classList.toggle("info", informational);
+    $("notice").setAttribute("role", informational ? "status" : "alert");
+}
+
+function reportStatus(message) {
+    $("take-status").textContent = message;
+}
+
+function noteName(pitch) {
+    return `${noteNames[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
+}
+
+function buildKeyboard(container, first, last) {
+    const notes = new Map();
+    const white = [];
+    const black = new Set([1, 3, 6, 8, 10]);
+    container.replaceChildren();
+    for (let note = first; note <= last; note += 1) {
+        if (!black.has(note % 12)) white.push(note);
+    }
+    for (let index = 0; index < white.length; index += 1) {
+        const note = white[index];
+        const key = document.createElement("button");
+        key.type = "button";
+        key.className = "key white";
+        key.tabIndex = -1;
+        key.setAttribute("aria-label", noteName(note));
+        if (note % 12 === 0) {
+            const label = document.createElement("span");
+            label.textContent = Math.floor(note / 12) - 1;
+            key.append(label);
+        }
+        wireKey(key, note);
+        container.append(key);
+        notes.set(note, key);
+        if (white[index + 1] - note === 2) {
+            const sharp = document.createElement("button");
+            sharp.type = "button";
+            sharp.className = "key black";
+            sharp.tabIndex = -1;
+            sharp.setAttribute("aria-label", noteName(note + 1));
+            const width = 60 / white.length;
+            sharp.style.width = `${width}%`;
+            sharp.style.left = `${100 * (index + 1) / white.length - width / 2}%`;
+            wireKey(sharp, note + 1);
+            container.append(sharp);
+            notes.set(note + 1, sharp);
+        }
+    }
+    keyboardElements.set(container, notes);
+    paintKeys();
+}
+
+function wireKey(key, note) {
+    key.addEventListener("pointerdown", event => {
+        if (source !== "virtual") return;
+        event.preventDefault();
+        key.setPointerCapture(event.pointerId);
+        virtualNoteDown(`pointer-${event.pointerId}`, note);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        key.addEventListener(type, event => virtualNoteUp(`pointer-${event.pointerId}`));
+    }
+}
+
+function paintKeys() {
+    const active = playback && playback.mode !== "demo" ? listening : pressed;
+    const pitches = new Set([...active.values()].map(data => data[1]));
+    for (const keyboard of keyboardElements.values()) {
+        for (const [note, element] of keyboard) element.classList.toggle("active", pitches.has(note));
+    }
+}
+
+function setLastNote(note) {
+    for (const label of document.querySelectorAll(".last-note")) {
+        label.textContent = `Última nota · ${noteName(note)}`;
+    }
+}
+
+function updatePressed(target, data) {
+    const [status, pitch, velocity] = data;
+    const type = status & 0xf0;
+    const channel = status & 15;
+    const key = channel * 128 + pitch;
+    if (type === 0x90 && velocity > 0) {
+        target.set(key, data);
+        setLastNote(pitch);
+    } else if (type === 0x80 || type === 0x90) {
+        target.delete(key);
+    } else if (type === 0xb0 && (pitch === 120 || pitch === 123)) {
+        for (const [held, message] of target) {
+            if ((message[0] & 15) === channel) target.delete(held);
+        }
+    }
+    paintKeys();
+}
+
+function receive(message, timestamp = performance.now(), audible = false) {
+    const data = [...message];
+    if (data[0] < 0x80 || data[0] >= 0xf0) return;
+    if (capture) capture.events.push([Math.max(0, timestamp - capture.start), data]);
+    if ((data[0] & 0xf0) === 0xb0 && data[1] === 64) {
+        const channel = data[0] & 15;
+        if (data[2] >= 64) pedals.add(channel);
+        else pedals.delete(channel);
+    }
+    updatePressed(pressed, data);
+    if (audible) audio.play(data);
+}
+
+function virtualNoteDown(identifier, note) {
+    if (virtualHeld.has(identifier)) return;
+    audio.activate().catch(() => showNotice("No se pudo iniciar el audio del navegador."));
+    if (playback && playback.mode !== "demo") stopPlayback();
+    virtualHeld.set(identifier, note);
+    receive([0x90, note, 82], performance.now(), true);
+}
+
+function virtualNoteUp(identifier) {
+    const note = virtualHeld.get(identifier);
+    if (note === undefined) return;
+    virtualHeld.delete(identifier);
+    if (![...virtualHeld.values()].includes(note)) receive([0x80, note, 0], performance.now(), true);
+}
+
+window.addEventListener("keydown", event => {
+    if (source !== "virtual" || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
+        event.target.closest("input, select, textarea")) return;
+    const key = event.key.toLowerCase();
+    if (!computerKeys.has(key)) return;
+    event.preventDefault();
+    virtualNoteDown(`key-${key}`, computerKeys.get(key));
+});
+window.addEventListener("keyup", event => virtualNoteUp(`key-${event.key.toLowerCase()}`));
+window.addEventListener("blur", () => {
+    for (const key of virtualHeld.keys()) virtualNoteUp(key);
+});
+
+function updateControls() {
+    const capturing = Boolean(capture);
+    const playing = playback && playback.mode !== "demo";
+    const connected = source === "midi";
+    $("source-status").textContent = connected ? "MIDI conectado" :
+        source === "virtual" ? "Teclado virtual" : source === "demo" ? "Demo activa" : "Sin conexión MIDI";
+    $("device-description").textContent = connected ? midiPort.name : source === "virtual" ?
+        "Toca en pantalla o con el teclado del ordenador." :
+        "Conecta tu teclado por USB o utiliza el teclado virtual.";
+    $("connect-button").textContent = connected ? "Desconectar piano" : "Conectar piano";
+    $("connect-button").disabled = capturing || processing;
+    $("virtual-button").disabled = capturing || processing;
+    $("port-select").disabled = capturing || processing;
+    for (const hint of document.querySelectorAll(".virtual-hint")) hint.hidden = source !== "virtual";
+    $("record-button").textContent = capturing ? "Detener grabación" : "Grabar";
+    $("record-button").disabled = processing || (capturing && capture.mode !== "gemelo") ||
+        (!capturing && source === "none");
+    $("play-button").textContent = playing ? "Detener reproducción" : "Reproducir toma";
+    $("play-button").disabled = capturing || (!take && !playing);
+    $("download-button").disabled = !take || capturing || processing;
+    $("import-button").disabled = capturing || processing;
+    $("demo-button").textContent = playback?.mode === "demo" ? "Detener demo" : "Iniciar demo";
+    $("demo-button").disabled = capturing || processing;
+    $("preview-button").disabled = capturing || processing || !$("exercise").value;
+    $("start-button").disabled = capturing || processing || !$("exercise").value;
+    $("listen-result").textContent = playing && playback.mode === "take" ? "Detener escucha" : "Escuchar toma";
+}
+
+function setSource(next) {
+    if (source !== next && !playback) audio.silence();
+    if (next !== "midi" && midiPort) {
+        midiPort.onmidimessage = null;
+        midiPort.close().catch(() => {});
+        midiPort = null;
+    }
+    source = next;
+    pressed.clear();
+    pedals.clear();
+    virtualHeld.clear();
+    paintKeys();
+    updateControls();
+}
+
+function refreshMIDIPorts() {
+    if (!midiAccess || !wantsMIDI) return;
+    const inputs = [...midiAccess.inputs.values()].filter(input => input.state === "connected");
+    const selector = $("port-select");
+    selector.replaceChildren(...inputs.map(input => new Option(input.name || "Dispositivo MIDI", input.id)));
+    $("port-field").hidden = inputs.length === 0;
+    if (midiPort && inputs.some(input => input.id === midiPort.id)) {
+        selector.value = midiPort.id;
+        return;
+    }
+    if (midiPort && capture) closeCapture(true);
+    if (midiPort) setSource("none");
+    if (inputs.length) {
+        connectPort(inputs[0].id);
+    } else {
+        showNotice("El piano MIDI está desconectado. Comprueba el cable y vuelve a conectar.");
+    }
+}
+
+function connectPort(id) {
+    const input = midiAccess?.inputs.get(id);
+    if (!input || input.state !== "connected") return;
+    if (midiPort && midiPort !== input) {
+        midiPort.onmidimessage = null;
+        midiPort.close().catch(() => {});
+    }
+    stopPlayback();
+    midiPort = input;
+    setSource("midi");
+    midiPort.onmidimessage = event => receive(event.data, event.timeStamp);
+    $("port-select").value = id;
+    showNotice();
+}
+
+async function connectMIDI() {
+    if (source === "midi") {
+        wantsMIDI = false;
+        $("port-field").hidden = true;
+        setSource("none");
+        return;
+    }
+    if (typeof navigator.requestMIDIAccess !== "function") {
+        showNotice("Este navegador no ofrece acceso MIDI. Puedes usar el teclado virtual o abrir la web en Chrome.");
+        return;
+    }
+    try {
+        wantsMIDI = true;
+        midiAccess = await navigator.requestMIDIAccess();
+        midiAccess.onstatechange = refreshMIDIPorts;
+        refreshMIDIPorts();
+    } catch {
+        wantsMIDI = false;
+        showNotice("El navegador no permitió acceder al piano. Habilita el permiso MIDI y vuelve a pulsar Conectar piano.");
+    }
+}
+
+function showView() {
+    view = location.hash === "#practica" ? "practica" : "gemelo";
+    document.body.dataset.view = view;
+    $("gemelo").hidden = view !== "gemelo";
+    $("practica").hidden = view !== "practica";
+    $("nav-gemelo").toggleAttribute("aria-current", view === "gemelo");
+    $("nav-practice").toggleAttribute("aria-current", view === "practica");
+    $(view === "gemelo" ? "nav-gemelo" : "nav-practice").setAttribute("aria-current", "page");
+}
+
+function showPractice(stage) {
+    for (const panel of ["prepare", "recording", "results"]) $(panel).hidden = stage !== panel;
+    updateControls();
+}
+
+function stopPlayback() {
+    if (!playback) return;
+    const wasDemo = playback.mode === "demo";
+    clearTimeout(playback.timer);
+    playback = null;
+    audio.silence();
+    listening.clear();
+    if (wasDemo) {
+        for (const data of [...pressed.values()]) receive([0x80 | (data[0] & 15), data[1], 0]);
+        if (source === "demo") setSource("none");
+    }
+    paintKeys();
+    updateControls();
+}
+
+function playSequence(sequence, mode) {
+    stopPlayback();
+    const player = { mode, start: performance.now(), index: 0, timer: null };
+    playback = player;
+    function advance() {
+        if (playback !== player) return;
+        const elapsed = performance.now() - player.start;
+        while (player.index < sequence.events.length && sequence.events[player.index][0] <= elapsed + 1) {
+            const [instant, data] = sequence.events[player.index++];
+            if (mode === "demo") receive(data, player.start + instant, true);
+            else {
+                audio.play(data);
+                updatePressed(listening, data);
+            }
+        }
+        if (player.index === sequence.events.length && elapsed >= sequence.duration - 1) {
+            if (mode === "demo") {
+                player.start = performance.now();
+                player.index = 0;
+                player.timer = setTimeout(advance, 0);
+            } else {
+                stopPlayback();
+            }
+            return;
+        }
+        const next = sequence.events[player.index]?.[0] ?? sequence.duration;
+        player.timer = setTimeout(advance, Math.max(1, next - elapsed - 1));
+    }
+    updateControls();
+    advance();
+}
+
+async function togglePlayback() {
+    if (playback && playback.mode !== "demo") {
+        stopPlayback();
+    } else if (take) {
+        await audio.activate();
+        playSequence(take, "take");
+    }
+}
+
+function stopMetronome() {
+    if (metronome) clearInterval(metronome.timer);
+    metronome = null;
+    updateMetronomeText();
+}
+
+function updateMetronomeText() {
+    $("metronome-status").textContent = capture?.exercise ?
+        `Metrónomo · ${capture.exercise.tempo} BPM · ${metronome ? "activado" : "desactivado"}` : "";
+    $("metronome-button").textContent = metronome ? "Desactivar metrónomo" : "Activar metrónomo";
+}
+
+function startMetronome() {
+    if (!capture?.exercise || !audio.context) return;
+    stopMetronome();
+    capture.exercise.metronome = true;
+    const clock = { next: audio.context.currentTime + 0.02, beat: 0, timer: null };
+    const tick = () => {
+        while (clock.next < audio.context.currentTime + 0.08) {
+            if (clock.next >= audio.context.currentTime) audio.click(clock.next, clock.beat % 4 === 0);
+            clock.beat += 1;
+            clock.next += 60 / capture.exercise.tempo;
+        }
+    };
+    metronome = clock;
+    tick();
+    clock.timer = setInterval(tick, 24);
+    updateMetronomeText();
+}
+
+function startCapture(mode, exercise = null) {
+    if (capture || processing) return;
+    if (mode === "practica" && playback?.mode === "demo") stopPlayback();
+    if (source === "none") {
+        showNotice("El piano está desconectado. Conecta el Yamaha o activa el teclado virtual.");
+        return;
+    }
+    if (playback && playback.mode !== "demo") stopPlayback();
+    const events = [...pressed.values()].map(data => [0, data]);
+    for (const channel of pedals) events.push([0, [0xb0 | channel, 64, 127]]);
+    capture = { mode, exercise, source, start: performance.now(), events };
+    showNotice();
+    if (exercise) {
+        $("recording-context").textContent = exerciseCaption(exercise);
+        showPractice("recording");
+        if ($("prepare-click").checked) startMetronome();
+    }
+    updateMetronomeText();
+    reportStatus("Grabando la interpretación…");
+    updateControls();
+}
+
+async function closeCapture(interrupted = false) {
+    if (!capture) return;
+    const finished = capture;
+    capture = null;
+    stopMetronome();
+    const elapsed = performance.now() - finished.start;
+    if (playback?.mode === "demo") stopPlayback();
+    const events = finished.events.toSorted((left, right) => left[0] - right[0]);
+    const duration = Math.max(elapsed, events.at(-1)?.[0] ?? 0);
+    for (const note of pressed.values()) events.push([duration, [0x80 | (note[0] & 15), note[1], 0]]);
+    for (const channel of pedals) events.push([duration, [0xb0 | channel, 64, 0]]);
+    const hasNotes = events.some(([, data]) => (data[0] & 0xf0) === 0x90 && data[2] > 0);
+    if (hasNotes) {
+        take = { events, duration, midi: null };
+        if (!interrupted) playSequence(take, "take");
+    }
+    reportStatus(interrupted ? "Grabación interrumpida." : hasNotes ?
+        "Grabación lista. Puedes escucharla o guardarla." : "No se registraron notas.");
+    if (!finished.exercise) {
+        updateControls();
+        return;
+    }
+    processing = true;
+    showPractice("results");
+    $("result-context").textContent = exerciseCaption(finished.exercise);
+    $("result-actions").hidden = true;
+    $("result-content").replaceChildren(element("p", "Analizando la toma…", "card"));
+    try {
+        const reference = await referenceBytes(finished.exercise.reference);
+        const data = await analyze("capture", {
+            events, duration, exercise: finished.exercise, source: finished.source, interrupted, history,
+        }, { reference });
+        if (hasNotes && data.midi && take?.events === events) take.midi = data.midi;
+        renderFeedback(data.feedback);
+    } catch (error) {
+        renderFeedback({ notice: `No se pudo analizar la toma. ${error.message}` });
+    } finally {
+        processing = false;
+        updateControls();
+    }
+}
+
+async function referenceBytes(id) {
+    const reference = references.get(id);
+    if (!reference) throw new Error("Selecciona un ejercicio.");
+    if (!reference.bytes) {
+        const response = await fetch(reference.url);
+        if (!response.ok) throw new Error("No se pudo abrir la referencia MIDI.");
+        reference.bytes = await response.arrayBuffer();
+    }
+    return reference.bytes;
+}
+
+async function loadCatalog() {
+    try {
+        const response = await fetch("./ejercicios.json");
+        if (!response.ok) throw new Error();
+        const items = await response.json();
+        for (const item of items) references.set(item.id, item);
+        const selected = $("exercise").value;
+        $("exercise").replaceChildren(new Option("Selecciona un ejercicio", ""),
+            ...[...references.values()].map(item => new Option(item.name, item.id)));
+        $("exercise").value = selected;
+        $("exercise").disabled = false;
+    } catch {
+        $("exercise").replaceChildren(new Option("Selecciona una referencia MIDI", ""));
+        $("exercise").disabled = false;
+        showNotice("No se pudo cargar la biblioteca de ejercicios.");
+    }
+    updateControls();
+}
+
+function applyReference() {
+    const reference = references.get($("exercise").value);
+    if (reference) {
+        for (const control of [$("first"), $("last")]) {
+            control.min = reference.first;
+            control.max = reference.last;
+        }
+        $("first").value = reference.first;
+        $("last").value = Math.min(reference.last, reference.first + 1);
+        $("tempo").value = Number(reference.bpm.toFixed(1));
+    }
+    showNotice();
+    updateControls();
+}
+
+function exerciseSettings() {
+    const reference = $("exercise").value;
+    const item = references.get(reference);
+    if (!item) throw new Error("Selecciona un ejercicio.");
+    const first = $("first").valueAsNumber;
+    const last = $("last").valueAsNumber;
+    const tempo = $("tempo").valueAsNumber;
+    if (!Number.isInteger(first) || !Number.isInteger(last) ||
+        first < item.first || last > item.last || first > last) {
+        throw new Error(`Selecciona un fragmento entre los compases ${item.first} y ${item.last}.`);
+    }
+    if (item.measures && !item.measures.some(measure => first <= measure && measure <= last)) {
+        throw new Error("Selecciona un fragmento que contenga notas.");
+    }
+    if (!Number.isFinite(tempo) || tempo < 1 || tempo > 600) throw new Error("El tempo debe estar entre 1 y 600 BPM.");
+    return { reference, first, last, tempo, metronome: false };
+}
+
+function exerciseCaption(item) {
+    return `${references.get(item.reference)?.name} · Compases ${item.first}–${item.last} · ${item.tempo} BPM`;
+}
+
+async function startPractice() {
+    try {
+        const exercise = exerciseSettings();
+        await audio.activate();
+        startCapture("practica", exercise);
+    } catch (error) {
+        showNotice(error.message);
+    }
+}
+
+function element(tag, text = "", className) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (className) node.className = className;
+    return node;
+}
+
+function listSection(title, entries, className = "card") {
+    const section = element("section", "", className);
+    section.append(element("h2", title));
+    const list = element("ul");
+    for (const text of entries) list.append(element("li", text));
+    section.append(list);
+    return section;
+}
+
+function issueCounts(attempt) {
+    const all = attempt.analysis.issues;
+    const notes = all.filter(issue => issue.kind === "missing" || issue.kind === "extra").length;
+    return [notes, all.length - notes];
+}
+
+function renderFeedback(feedback) {
+    const parent = $("result-content");
+    const hasResult = Boolean(feedback?.current);
+    $("repeat-click").hidden = !hasResult;
+    $("repeat").hidden = !hasResult;
+    $("retry").hidden = hasResult;
+    $("listen-result").hidden = !take;
+    $("result-actions").hidden = false;
+    if (!hasResult) {
+        parent.replaceChildren(element("p", feedback?.notice || "La toma no se pudo analizar.", "result-error"));
+        return;
+    }
+    const { current, previous, changes, recommendation } = feedback;
+    const result = current.analysis;
+    const grid = element("div", "", "result-grid");
+    const comparison = element("section", "", "card wide");
+    comparison.append(element("h2", previous ? "Comparación de intentos" : "Primer intento"));
+    const table = element("table");
+    const header = table.createTHead().insertRow();
+    for (const heading of previous ? ["Indicador", "Anterior", "Actual"] : ["Indicador", "Actual"]) {
+        const cell = element("th", heading);
+        cell.scope = "col";
+        header.append(cell);
+    }
+    const scores = issueCounts(current);
+    const old = previous ? issueCounts(previous) : null;
+    const body = table.createTBody();
+    for (const [index, label] of ["Errores de nota", "Errores de ritmo"].entries()) {
+        const row = body.insertRow();
+        row.insertCell().textContent = label;
+        if (old) row.insertCell().textContent = old[index];
+        row.insertCell().textContent = scores[index];
+    }
+    comparison.append(table);
+    grid.append(comparison);
+    const kinds = { missing: "falta", extra: "sobra", early: "adelantada", late: "retrasada" };
+    const statuses = { corrected: "corregida", new: "nueva", improved: "mejorada", worse: "empeorada", persistent: "persiste" };
+    const issues = previous ? changes.map(change => [change.current ?? change.previous, statuses[change.status]]) :
+        result.issues.map(issue => [issue, ""]);
+    const rows = issues.map(([issue, status]) =>
+        `Compás ${issue.position.measure}, pulso ${Number(issue.position.beat.toFixed(2))} · ${noteName(issue.pitch)} ${kinds[issue.kind]}${status ? ` · ${status}` : ""}`);
+    grid.append(listSection(previous ? "Qué cambió" : "Incidencias", rows.length ? rows : ["Sin incidencias."]));
+    const tempos = result.tempos.map(item => `Compás ${item.measure} · ${Math.round(item.bpm)} BPM`);
+    grid.append(listSection("Tempo por compás", tempos.length ? tempos : ["La toma tiene pocos intervalos para estimar el tempo."]));
+    const advice = element("section", "", "card wide recommendation");
+    advice.append(element("h2", "Qué practicar"), element("p", recommendation ?
+        recommendation.reason : "El intento está dentro de la tolerancia del ejercicio."));
+    grid.append(advice);
+    parent.replaceChildren(grid);
+}
+
+function backToPreparation(clearReference = false) {
+    stopPlayback();
+    if (clearReference) {
+        $("exercise").value = "";
+        applyReference();
+    }
+    showPractice("prepare");
+    showNotice();
+}
+
+function bind(id, event, handler) {
+    $(id).addEventListener(event, async (eventObject) => {
+        try {
+            await handler(eventObject);
+        } catch (error) {
+            showNotice(error.message || "No se pudo completar la acción.");
+        }
+    });
+}
+
+bind("connect-button", "click", connectMIDI);
+bind("port-select", "change", event => connectPort(event.target.value));
+bind("virtual-button", "click", async () => {
+    await audio.activate();
+    stopPlayback();
+    wantsMIDI = false;
+    $("port-field").hidden = true;
+    setSource("virtual");
+    showNotice();
+});
+bind("keyboard-range", "change", event => {
+    const full = event.target.value === "88";
+    buildKeyboard($("twin-keys"), full ? 21 : 36, full ? 108 : 96);
+});
+bind("demo-button", "click", async () => {
+    if (playback?.mode === "demo") {
+        stopPlayback();
+        return;
+    }
+    await audio.activate();
+    wantsMIDI = false;
+    $("port-field").hidden = true;
+    setSource("demo");
+    const pitches = [60, 62, 64, 65, 67, 65, 62, 60];
+    const events = pitches.flatMap((note, index) => [
+        [index * 520, [0x90, note, 76]], [index * 520 + 360, [0x80, note, 0]],
+    ]);
+    playSequence({ events, duration: 4500 }, "demo");
+    showNotice();
+});
+bind("record-button", "click", async () => {
+    await audio.activate();
+    if (capture) await closeCapture();
+    else startCapture("gemelo");
+});
+bind("play-button", "click", togglePlayback);
+bind("listen-result", "click", togglePlayback);
+bind("download-button", "click", async () => {
+    const selected = take;
+    if (!selected) return;
+    if (!selected.midi) {
+        const response = await analyze("capture", { events: selected.events, duration: selected.duration });
+        selected.midi = response.midi;
+    }
+    const url = URL.createObjectURL(new Blob([selected.midi], { type: "audio/midi" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "interpretacion.mid";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+function checkedFile(event) {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (file && file.size > 2 * 1024 * 1024) throw new Error("Elige un archivo MIDI de hasta 2 MB.");
+    return file;
+}
+
+bind("import-button", "click", () => {
+    audio.activate().catch(() => {});
+    $("import-file").click();
+});
+bind("import-file", "change", async event => {
+    const file = checkedFile(event);
+    if (!file) return;
+    reportStatus("Abriendo archivo MIDI…");
+    const importedMidi = await file.arrayBuffer();
+    try {
+        const imported = await analyze("import", {}, { importedMidi });
+        take = { ...imported, midi: importedMidi };
+        showNotice();
+        reportStatus(`MIDI abierto · ${file.name}`);
+        playSequence(take, "take");
+    } catch (error) {
+        reportStatus("No se pudo abrir el archivo MIDI.");
+        throw error;
+    }
+});
+bind("exercise", "change", applyReference);
+bind("reference-button", "click", () => $("reference-file").click());
+bind("reference-file", "change", async event => {
+    const file = checkedFile(event);
+    if (!file) return;
+    try {
+        const bytes = await file.arrayBuffer();
+        const info = await analyze("reference", {}, { reference: bytes });
+        const id = newHistoryID();
+        const name = file.name.replace(/\.midi?$/i, "");
+        references.set(id, { ...info, id, name, bytes });
+        $("exercise").add(new Option(name, id));
+        $("exercise").value = id;
+        applyReference();
+    } catch {
+        showNotice("No se pudo abrir la referencia MIDI. Selecciona otro ejercicio.");
+    }
+});
+bind("preview-button", "click", async () => {
+    const exercise = exerciseSettings();
+    await audio.activate();
+    $("preview-button").disabled = true;
+    try {
+        const reference = await referenceBytes(exercise.reference);
+        const fragment = await analyze("fragment", exercise, { reference });
+        playSequence(fragment, "reference");
+        showNotice();
+    } finally {
+        updateControls();
+    }
+});
+bind("start-button", "click", startPractice);
+bind("finish-recording", "click", () => closeCapture());
+bind("metronome-button", "click", async () => {
+    await audio.activate();
+    if (metronome) stopMetronome();
+    else startMetronome();
+});
+for (const [id, enabled] of [["repeat-click", true], ["repeat", false]]) {
+    bind(id, "click", async () => {
+        $("prepare-click").checked = enabled;
+        backToPreparation();
+        await startPractice();
+    });
+}
+bind("retry", "click", () => backToPreparation());
+bind("change-exercise", "click", () => backToPreparation(true));
+bind("finish", "click", () => {
+    backToPreparation();
+    location.hash = "gemelo";
+});
+bind("new-history", "click", () => {
+    history = newHistoryID();
+    try { localStorage.setItem("practicemate-session", history); } catch { /* sesión temporal */ }
+    showNotice("Sesión nueva. La comparación empieza con tu primera toma.", true);
+});
+
+window.addEventListener("hashchange", showView);
+buildKeyboard($("twin-keys"), 36, 96);
+buildKeyboard($("practice-keys"), 36, 96);
+showView();
+showPractice("prepare");
+loadCatalog();

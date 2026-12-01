@@ -88,6 +88,14 @@ Estos estudios ayudan a justificar la práctica autónoma y la revisión de inte
 | [Mutopia Project · Minueto en sol mayor, BWV Anh. 114](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=75) | Edición para piano o clave de un minueto atribuido a Christian Petzold. Incluye partitura PDF y archivo MIDI. La edición figura como de dominio público. |
 | [MuseScore Studio · Exportación de archivos](https://handbook.musescore.org/file-management/file-export#midi) | Explica cómo exportar una partitura propia como MIDI. Una melodía breve escrita con compás y tempo fijos permite comprobar el análisis con notas y duraciones esperadas conocidas. |
 
+## Conexión MIDI desde una web
+
+| Fuente | Uso en el proyecto |
+| --- | --- |
+| [W3C · Web MIDI API](https://www.w3.org/TR/webmidi/) | El navegador puede recibir los mensajes del dispositivo MIDI conectado al equipo del estudiante. La API requiere un contexto seguro y expone eventos de entrada y cambios de conexión. |
+| [Chrome for Developers · Permiso para dispositivos MIDI](https://developer.chrome.com/blog/web-midi-permission-prompt?hl=en) | Chrome solicita permiso para la entrada MIDI, incluso para mensajes normales de nota. Un sitio que captura la interpretación debe contemplar el estado pendiente y el permiso denegado. |
+| [Pyodide · Descarga y despliegue](https://pyodide.org/en/0.27.7/usage/downloading-and-deploying.html) | El motor Python se carga en el navegador. La distribución versionada se sirve desde el CDN documentado por el proyecto. |
+
 ## Registro de nuevas referencias
 
 Al incorporar una fuente, anotad título, autores u organización, enlace o archivo, fecha si consta y qué afirmación sustenta. Para código, pruebas o decisiones del proyecto, apuntad también la revisión, el archivo o la entrada de bitácora donde se pueda recuperar la evidencia.
