@@ -3,6 +3,7 @@
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from math import floor, isclose
 
 from .analysis import NoteIssue
 
@@ -68,8 +69,35 @@ def issue_counts(issues: tuple[NoteIssue, ...]) -> IssueCounts:
                        kinds["early"] + kinds["late"])
 
 
-def _instruction(issue, status, replacement):
+def _timing_instruction(issue, note, meter):
+    compound = meter is not None and meter.denominator >= 8 and meter.numerator >= 6 and meter.numerator % 3 == 0
+    expected_pulse = 1 + (issue.position.beat - 1) / (3 if compound else 1)
+    if isclose(expected_pulse, round(expected_pulse), abs_tol=1e-6):
+        direction = "antes" if issue.kind == "early" else "después"
+        return (f"Tocaste {note} {direction} del clic. "
+                f"Pulsa esa tecla justo cuando suene el clic del pulso {round(expected_pulse)}.")
+
+    pulse = floor(expected_pulse)
+    fraction = expected_pulse - pulse
+    timing = "antes de tiempo" if issue.kind == "early" else "tarde"
+    if isclose(fraction, 0.5, abs_tol=1e-6):
+        cue = f"Pulsa esa tecla a mitad del pulso {pulse}, entre ese clic y el siguiente."
+    else:
+        cue = (f"Escucha el compás {issue.position.measure} de la referencia "
+               f"y copia el momento en que entra esa nota dentro del pulso {pulse}.")
+        for offset, parts, entry in [(0.25, "cuatro", "segunda"), (0.75, "cuatro", "cuarta"),
+                                     (1 / 3, "tres", "segunda"), (2 / 3, "tres", "tercera")]:
+            if isclose(fraction, offset, abs_tol=1e-6):
+                cue = (f"Divide el pulso {pulse} en {parts} partes iguales. "
+                       f"Pulsa esa tecla al empezar la {entry} parte.")
+                break
+    return f"Tocaste {note} {timing}. {cue}"
+
+
+def _instruction(issue, status, replacement, meter, *, identify_octave=False):
     note = simple_note(issue.pitch)
+    if identify_octave:
+        note = f"{note} de la octava {issue.pitch // 12 - 1}"
     if replacement:
         wanted, played = substitution_names(issue, replacement)
         if status == "corrected":
@@ -89,11 +117,8 @@ def _instruction(issue, status, replacement):
         start = "Esta vez faltó" if status == "new" else "Faltó"
         return f"{start} {note} de la octava {issue.pitch // 12 - 1}. Toca esa nota."
 
-    text = {
-        "extra": f"Evita tocar {note} de más.",
-        "early": f"Toca {note} un poco después.",
-        "late": f"Toca {note} un poco antes.",
-    }[issue.kind]
+    text = (f"Evita tocar {note} de más." if issue.kind == "extra"
+            else _timing_instruction(issue, note, meter))
     progress = {"improved": "Vas mejor. ", "worse": "Esta vez te alejaste más del ritmo. ",
                 "new": "Esto apareció en esta toma. "}
     return progress.get(status, "") + text
@@ -117,6 +142,11 @@ def correction_groups(issues, changes=None, *, meters=()):
         meter = meters[bisect_right(meters, measure, key=lambda item: item.measure) - 1] if meters else None
         has_quarter_beats = meter is not None and (meter.numerator, meter.denominator) == (4, 4)
         grouped_messages = defaultdict(Counter)
+        timing_pitches = defaultdict(set)
+        for issue, _ in entries:
+            if issue.kind in ("early", "late"):
+                timing_pitches[issue.position.beat, issue.pitch % 12].add(issue.pitch)
+
         for index, (issue, status) in enumerate(entries):
             if index in replaced:
                 continue
@@ -126,7 +156,13 @@ def correction_groups(issues, changes=None, *, meters=()):
                 replacement, replacement_status = entries[pairs[index]]
                 if replacement_status == "new":
                     status = "new"
-            grouped_messages[beat][_instruction(issue, status, replacement)] += 1
+            timing = issue.kind in ("early", "late")
+            identify_octave = len(timing_pitches.get((issue.position.beat, issue.pitch % 12), ())) > 1
+            text = _instruction(issue, status, replacement, meter, identify_octave=timing and identify_octave)
+            if timing:
+                grouped_messages[beat][text] = 1
+            else:
+                grouped_messages[beat][text] += 1
         for beat, messages in sorted(grouped_messages.items()):
             instructions = tuple(f"{text} Esto pasó {count} veces aquí." if count > 1 else text
                                  for text, count in messages.items())

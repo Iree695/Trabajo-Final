@@ -46,7 +46,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=14");
+    engine = new Worker("./engine.worker.js?v=15");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;

@@ -90,12 +90,19 @@ class PartialPracticeTests(unittest.TestCase):
                                                    [index * 500 + 200, [128, pitch, 0]])]
                 feedback = json.loads(run_request(json.dumps(request), workdir=workdir))["feedback"]
 
+            request["events"][0][0] = 125
+            timing = json.loads(run_request(json.dumps(request), workdir=workdir))["feedback"]
+
         self.assertEqual(feedback["previous"]["counts"],
                          {"notes": 1, "wrong": 0, "missing": 1, "extra": 0, "rhythm": 0})
         self.assertEqual(feedback["current"]["counts"],
                          {"notes": 1, "wrong": 1, "missing": 0, "extra": 0, "rhythm": 0})
         self.assertEqual(feedback["corrections"][0]["instructions"],
                          ["Esto apareció en esta toma. Cambia Fa sostenido por Re."])
+        self.assertIn("Tocaste Do después del clic. Pulsa esa tecla justo cuando suene el clic del pulso 1.",
+                      timing["corrections"][0]["instructions"][0])
+        self.assertIn("Pulsa esa tecla justo cuando suene el clic del pulso 1.",
+                      timing["recommendation"]["reason"])
 
     def test_one_part_reports_its_omission_and_tracks_its_correction(self):
         reference = make_take((0, UPPER), (1, LOWER))
@@ -285,7 +292,10 @@ class PartialPracticeTests(unittest.TestCase):
         self.assertEqual(list(correction_groups(issues, meters=(Meter(0, 1, 3, 4),))), [
             CorrectionGroup(2, None, ("Cambia Si por Si bemol.",)),
             CorrectionGroup(3, None, ("Evita tocar Sol de más.",)),
-            CorrectionGroup(4, None, ("Toca Fa un poco antes. Esto pasó 2 veces aquí.",)),
+            CorrectionGroup(4, None, (
+                "Tocaste Fa después del clic. Pulsa esa tecla justo cuando suene el clic del pulso 1.",
+                "Tocaste Fa tarde. Pulsa esa tecla a mitad del pulso 2, entre ese clic y el siguiente.",
+            )),
         ])
 
     def test_only_four_four_measures_group_corrections_by_whole_beats(self):
@@ -298,6 +308,27 @@ class PartialPracticeTests(unittest.TestCase):
         )
         self.assertEqual(list(correction_groups(issues, meters=meters)), [
             CorrectionGroup(1, 2, ("Cambia Si por Si bemol.",)),
-            CorrectionGroup(1, 4, ("Toca Fa un poco después.",)),
-            CorrectionGroup(2, None, ("Toca Fa un poco antes.",)),
+            CorrectionGroup(1, 4, (
+                "Tocaste Fa antes de tiempo. Divide el pulso 4 en cuatro partes iguales. "
+                "Pulsa esa tecla al empezar la cuarta parte.",
+            )),
+            CorrectionGroup(2, None, (
+                "Tocaste Fa tarde. Pulsa esa tecla a mitad del pulso 2, entre ese clic y el siguiente.",
+            )),
+        ])
+
+    def test_timing_cues_distinguish_octaves_and_follow_the_compound_meter_click(self):
+        issues = (
+            NoteIssue("late", MusicalPosition(3, 4), 64, 10, 160),
+            NoteIssue("late", MusicalPosition(3, 4), 76, 11, 160),
+            NoteIssue("late", MusicalPosition(3, 4), 76, 12, 160),
+            NoteIssue("early", MusicalPosition(3, 6), 65, 13, -150),
+        )
+        self.assertEqual(list(correction_groups(issues, meters=(Meter(0, 1, 6, 8),))), [
+            CorrectionGroup(3, None, (
+                "Tocaste Mi de la octava 4 después del clic. Pulsa esa tecla justo cuando suene el clic del pulso 2.",
+                "Tocaste Mi de la octava 5 después del clic. Pulsa esa tecla justo cuando suene el clic del pulso 2.",
+                "Tocaste Fa antes de tiempo. Divide el pulso 2 en tres partes iguales. "
+                "Pulsa esa tecla al empezar la tercera parte.",
+            )),
         ])

@@ -152,7 +152,8 @@ class PracticeTrainer:
         previous = self._record_attempt(signature, current, capture_id)
         changes = _compare_issues(previous.analysis.issues, analysis.issues) if previous else ()
         corrections = tuple(correction_groups(analysis.issues, changes if previous else None, meters=score.meters))
-        return PracticeFeedback(current, previous, changes, _recommend(analysis, first_measure),
+        recommendation = _recommend(analysis, first_measure, meters=score.meters)
+        return PracticeFeedback(current, previous, changes, recommendation,
                                 details=details, evaluated_last_measure=evaluated_last_measure,
                                 corrections=corrections)
 
@@ -323,7 +324,7 @@ def _compare_issues(
     )))
 
 
-def _recommend(result: AnalysisResult, first_measure: int) -> Recommendation | None:
+def _recommend(result: AnalysisResult, first_measure: int, *, meters) -> Recommendation | None:
     goal = result.target_bpm
     tempos = {tempo.measure: tempo.bpm for tempo in result.tempos}
     largest_difference = 0.0
@@ -350,6 +351,8 @@ def _recommend(result: AnalysisResult, first_measure: int) -> Recommendation | N
     if not counts:
         return None
     measure, _ = counts.most_common(1)[0]
-    corrections = next(correction_groups(issue for issue in result.issues if issue.position.measure == measure))
+    corrections = next(correction_groups(
+        (issue for issue in result.issues if issue.position.measure == measure), meters=meters,
+    ))
     return Recommendation(measure, measure, goal, False,
                           f"Vuelve a tocar el compás {measure}. {corrections.instructions[0]}")
