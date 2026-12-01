@@ -48,6 +48,12 @@ def _timeline(midi):
     return {"events": events, "duration": round(elapsed * 1000, 3)}
 
 
+def reference_details(path):
+    _, score = load_reference_midi(path)
+    measures = sorted({score.position(note.tick).measure for note in score.notes})
+    return {"first": measures[0], "last": measures[-1], "bpm": score.initial_bpm, "measures": measures}
+
+
 def run_request(raw, *, workdir=None, history_dir=None):
     workdir = WORKDIR if workdir is None else workdir
     history_dir = workdir / "history" if history_dir is None else history_dir
@@ -55,13 +61,7 @@ def run_request(raw, *, workdir=None, history_dir=None):
     action = request["action"]
     match action:
         case "reference":
-            _, score = load_reference_midi(workdir / "reference.mid")
-            response = {
-                "first": score.position(score.notes[0].tick).measure,
-                "last": score.position(score.notes[-1].tick).measure,
-                "bpm": score.initial_bpm,
-                "measures": sorted({score.position(note.tick).measure for note in score.notes}),
-            }
+            response = reference_details(workdir / "reference.mid")
         case "fragment":
             _, score = load_reference_midi(workdir / "reference.mid")
             midi = reference_fragment(score, request["first"], request["last"], request["tempo"])
