@@ -45,7 +45,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=5");
+    engine = new Worker("./engine.worker.js?v=6");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -508,6 +508,12 @@ async function closeCapture(interrupted = false) {
             events, duration, exercise: finished.exercise, source: finished.source, interrupted, history,
         }, { reference });
         if (hasNotes && data.midi && take?.events === events) take.midi = data.midi;
+        const evaluatedEnd = data.feedback?.evaluated_last_measure;
+        if (evaluatedEnd) {
+            const evaluated = { ...finished.exercise, last: evaluatedEnd };
+            $("result-context").textContent = exerciseCaption(evaluated);
+            if ($("exercise").value === evaluated.reference) $("last").value = evaluatedEnd;
+        }
         renderFeedback(data.feedback);
     } catch (error) {
         renderFeedback({ notice: `No se pudo analizar la toma. ${error.message}` });
@@ -650,6 +656,7 @@ function renderFeedback(feedback) {
     const grid = element("div", "", "result-grid");
     const comparison = element("section", "", "card wide");
     comparison.append(element("h2", previous ? "Comparación de intentos" : "Primer intento"));
+    if (feedback.details?.length) comparison.append(element("p", feedback.details.join(" ")));
     const table = element("table");
     const header = table.createTHead().insertRow();
     for (const heading of previous ? ["Indicador", "Anterior", "Actual"] : ["Indicador", "Actual"]) {

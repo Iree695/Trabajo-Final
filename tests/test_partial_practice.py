@@ -59,6 +59,16 @@ class PartialPracticeTests(unittest.TestCase):
         self.assertEqual(result.matched_notes, 8)
         self.assertTrue(result.partial_scope)
 
+    def test_recognizes_two_supported_voices_without_the_accompaniment(self):
+        voice = (64, None, 62, None, 60)
+        octave = (52, None, 50, None, 48)
+        reference = read_midi_notes(make_take((0, voice), (1, octave), (2, LOWER)))
+        take = read_midi_notes(make_take((0, voice), (0, octave)))
+        result = compare_performance(reference, take)
+        self.assertTrue(result.reliable)
+        self.assertEqual((result.matched_notes, result.reference_notes), (6, 6))
+        self.assertTrue(result.partial_scope)
+
     def test_unrelated_or_very_short_take_is_still_rejected(self):
         reference = read_midi_notes(make_take((0, UPPER), (1, LOWER)))
         for notes in ((72,) * 8, UPPER[:3]):
@@ -97,9 +107,26 @@ class PartialPracticeTests(unittest.TestCase):
             self.assertEqual(feedback.suggested_last_measure, 4)
             self.assertIn("16 de las 16", feedback.details[0])
 
-            accepted = trainer.evaluate(reference, take, last_measure=4)
+            accepted = trainer.evaluate(reference, take, last_measure=2, auto_expand=True)
             self.assertIsNotNone(accepted.current)
             self.assertIsNone(accepted.previous)
+            self.assertEqual(accepted.evaluated_last_measure, 4)
+            self.assertIsNone(accepted.suggested_last_measure)
+            self.assertEqual(trainer.evaluate(reference, take, last_measure=4).previous, accepted.current)
 
             unrelated = trainer.evaluate(reference, make_take((0, (90,) * 16)), last_measure=2)
             self.assertIsNone(unrelated.suggested_last_measure)
+            self.assertIsNone(unrelated.evaluated_last_measure)
+            self.assertTrue(any("Notas registradas" in detail for detail in unrelated.details))
+            self.assertTrue(any("Primera entrada de la referencia" in detail for detail in unrelated.details))
+
+    def test_brief_repeated_opening_explains_that_the_take_is_too_short(self):
+        reference = make_take((0, (62, 62, 62, 67, 69, 67, 65, 64)), (1, LOWER))
+        take = make_take((0, (62, 62, 62, 65)))
+        with TemporaryDirectory() as folder:
+            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
+            feedback = trainer.evaluate(reference, take, last_measure=2, auto_expand=True)
+            self.assertIsNone(feedback.current)
+            self.assertIn("toma es breve", feedback.notice)
+            self.assertIn("4 notas", feedback.details[0])
+            self.assertIn("Re4, Re4, Re4, Fa4", feedback.details[1])

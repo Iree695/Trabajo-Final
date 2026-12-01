@@ -55,6 +55,7 @@ class PracticeFeedback:
     notice: str | None = None
     details: tuple[str, ...] = ()
     suggested_last_measure: int | None = None
+    evaluated_last_measure: int | None = None
 
 
 class PracticeTrainer:
@@ -106,6 +107,7 @@ class PracticeTrainer:
         interrupted: bool = False,
         start_offset_seconds: float | None = None,
         capture_id: int | None = None,
+        auto_expand: bool = False,
     ) -> PracticeFeedback:
         if interrupted:
             return PracticeFeedback(notice="La grabación se interrumpió. Vuelve a grabar el fragmento.")
@@ -119,16 +121,25 @@ class PracticeTrainer:
         alignment_settings = dict(first_measure=first_measure, target_bpm=target_bpm,
                                   tolerance_ms=tolerance_ms, start_offset_seconds=start_offset_seconds)
         analysis = compare_performance(score, recorded, last_measure=last_measure, **alignment_settings)
+        evaluated_last_measure = None
+        details = ()
         if not analysis.reliable:
-            if suggestion := _suggest_later_end(score, recorded, last_measure, analysis, alignment_settings):
-                end, matched = suggestion
+            expanded = _suggest_later_end(score, recorded, last_measure, analysis, alignment_settings)
+            if expanded is None:
+                return _review_unreliable_take(score, recorded, first_measure, analysis)
+
+            end, candidate = expanded
+            summary = (f"En los compases {first_measure}–{end} coinciden {candidate.matched_notes} "
+                       f"de las {analysis.recorded_notes} notas que tocaste.")
+            if not auto_expand or candidate.matched_notes < 6:
                 return PracticeFeedback(
                     notice="La toma encaja mejor con un fragmento más largo.",
-                    details=(f"En los compases {first_measure}–{end} coinciden {matched} "
-                             f"de las {analysis.recorded_notes} notas que tocaste.",),
-                    suggested_last_measure=end,
+                    details=(summary,), suggested_last_measure=end,
                 )
-            return PracticeFeedback(notice=analysis.unreliable_reason, details=_diagnostic_details(analysis))
+            details = (f"Se amplió el análisis hasta el compás {end} porque la toma continuaba después del {last_measure}.",
+                       summary)
+            last_measure = evaluated_last_measure = end
+            analysis = candidate
 
         signature = _exercise_key(
             score, first_measure, last_measure, analysis.target_bpm, tolerance_ms, analysis.partial_scope,
@@ -138,7 +149,8 @@ class PracticeTrainer:
         )
         previous = self._record_attempt(signature, current, capture_id)
         changes = _compare_issues(previous.analysis.issues, analysis.issues) if previous else ()
-        return PracticeFeedback(current, previous, changes, _recommend(analysis, first_measure))
+        return PracticeFeedback(current, previous, changes, _recommend(analysis, first_measure),
+                                details=details, evaluated_last_measure=evaluated_last_measure)
 
     def _record_attempt(
         self, signature: str, current: PracticeAttempt, capture_id: int | None
@@ -199,17 +211,15 @@ def _suggest_later_end(score, recorded, last_measure, result, settings):
             # El siguiente compás podría exceder el límite de tamaño del análisis.
             break
         if candidate.reliable and candidate.matched_notes > best_count:
-            best = (end, candidate.matched_notes)
+            best = (end, candidate)
             best_count = candidate.matched_notes
     return best
 
 
 def _diagnostic_details(result: AnalysisResult) -> tuple[str, ...]:
-    if not result.recorded_notes:
-        return ()
     if not result.partial_scope:
         return (f"Se grabaron {result.recorded_notes} notas. Coincidieron {result.matched_notes} con la referencia.",
-                "Escucha el fragmento y comprueba el compás de inicio antes de repetir.")
+                "Escucha el inicio de la referencia y comprueba el compás seleccionado antes de repetir.")
 
     summary = (f"Coincidieron {result.matched_notes} de las {result.reference_notes} notas "
                "de la parte más parecida de la referencia.")
@@ -228,6 +238,33 @@ def _diagnostic_details(result: AnalysisResult) -> tuple[str, ...]:
         return (summary, f"Escucha el compás {note.position.measure} de la referencia y comprueba "
                 f"la entrada de {note_name(note.pitch)}.")
     return (summary, "Escucha la toma y compárala con el fragmento antes de repetir.")
+
+
+def _review_unreliable_take(score, recorded, first_measure, analysis):
+    if not recorded.notes:
+        return PracticeFeedback(notice=analysis.unreliable_reason)
+
+    played = ", ".join(note_name(note.pitch) for note in recorded.notes[:8])
+    opening = [f"Notas registradas al inicio · {played}."]
+    start = score.measure_start(first_measure)
+    expected = (tuple(score.notes[index] for index in analysis.partial_scope) if analysis.partial_scope
+                else tuple(note for note in score.notes if note.tick >= start))
+    if expected:
+        chord = dict.fromkeys(note_name(note.pitch) for note in expected if note.tick == expected[0].tick)
+        opening.append(f"Primera entrada de la referencia evaluada · {', '.join(chord)}.")
+
+    if analysis.recorded_notes <= 4 and analysis.matched_notes >= 3:
+        return PracticeFeedback(
+            notice="La toma es breve para evaluar el fragmento.",
+            details=(f"El piano registró {analysis.recorded_notes} notas.", *opening,
+                     "Toca hasta el final del tramo elegido o practica un solo compás."),
+        )
+
+    details = (*_diagnostic_details(analysis), *opening)
+    if analysis.tempos:
+        estimates = ", ".join(f"compás {tempo.measure}, {tempo.bpm:.0f} BPM" for tempo in analysis.tempos)
+        details += (f"Tempo orientativo · {estimates}.",)
+    return PracticeFeedback(notice=analysis.unreliable_reason, details=details)
 
 
 def _exercise_key(

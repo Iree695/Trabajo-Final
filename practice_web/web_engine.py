@@ -88,7 +88,7 @@ def run_request(raw, *, workdir=None, history_dir=None):
                 result = trainer.evaluate(
                     reference, take, first_measure=exercise["first"], last_measure=exercise["last"],
                     target_bpm=exercise["tempo"], metronome_enabled=exercise["metronome"],
-                    interrupted=request["interrupted"], capture_id=capture_id,
+                    interrupted=request["interrupted"], capture_id=capture_id, auto_expand=True,
                 )
                 response["feedback"] = asdict(result)
         case _:

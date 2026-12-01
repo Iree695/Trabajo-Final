@@ -166,6 +166,21 @@ def _supports_diagnostic(part, aligned, matches, recorded_count):
     return last - first >= MIN_DIAGNOSTIC_SPAN * (part[-1][1].tick - part[0][1].tick)
 
 
+def _combine_supported_parts(candidates):
+    parts = []
+    used = set()
+    for part, aligned, matches in sorted(candidates, key=lambda item: len(item[2]), reverse=True):
+        if not _reliable_match(part, aligned, len(matches), len(part)):
+            continue
+        played = {index for index, _ in matches.values()}
+        if len(played - used) >= MIN_MATCH_FRACTION * len(part):
+            parts.append(part)
+            used.update(played)
+    if len(parts) < 2:
+        return []
+    return sorted(entry for part in parts for entry in part)
+
+
 def _recognize_part(expected, actual, aligned, matches, recorded_count, start_tick, seconds_per_tick,
                     *, infer_from_matches):
     channels = defaultdict(list)
@@ -176,25 +191,35 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
     best_count = 0
     diagnostic = None
     diagnostic_count = 0
+    candidates = []
     if len(channels) > 1:
         for part in channels.values():
             if len(part) < 3:
                 continue
             part_alignment = _align(_reference_onsets(part, start_tick, seconds_per_tick), actual)
             part_matches = _matched_notes(part_alignment)
-            if (_reliable_match(part, part_alignment, len(part_matches), recorded_count)
-                    and _partial_evidence(part_alignment, part_matches) and len(part_matches) > best_count):
-                best = (part, part_alignment, part_matches)
-                best_count = len(part_matches)
-            elif (infer_from_matches and len(part_matches) > diagnostic_count
-                  and _supports_diagnostic(part, part_alignment, part_matches, recorded_count)):
-                diagnostic = (part, part_alignment, part_matches)
-                diagnostic_count = len(part_matches)
+            if _partial_evidence(part_alignment, part_matches):
+                candidates.append((part, part_alignment, part_matches))
+
+    combined = _combine_supported_parts(candidates)
+    if combined and len(combined) < len(expected):
+        combined_alignment = _align(_reference_onsets(combined, start_tick, seconds_per_tick), actual)
+        candidates.append((combined, combined_alignment, _matched_notes(combined_alignment)))
+
+    for candidate in candidates:
+        part, part_alignment, part_matches = candidate
+        count = len(part_matches)
+        if count > best_count and _reliable_match(part, part_alignment, count, recorded_count):
+            best, best_count = candidate, count
+        elif (infer_from_matches and count > diagnostic_count
+              and _supports_diagnostic(part, part_alignment, part_matches, recorded_count)):
+            diagnostic, diagnostic_count = candidate, count
 
     if not infer_from_matches or len(matches) <= best_count:
         return best, diagnostic
     is_polyphonic = len(channels) > 1 or any(len(onset.notes) > 1 for onset, _ in aligned)
-    if is_polyphonic and len(matches) >= MIN_MATCH_FRACTION * recorded_count and _partial_evidence(aligned, matches):
+    pitch_count = len({note.pitch for _, note in matches.values()})
+    if is_polyphonic and len(matches) >= MIN_MATCH_FRACTION * recorded_count and len(aligned) >= 3 and pitch_count >= 3:
         first, last = _matched_tick_range(aligned)
         span = expected[-1][1].tick - expected[0][1].tick
         if last - first >= MIN_PARTIAL_SPAN * span:
@@ -278,7 +303,7 @@ def compare_performance(
             if diagnostic is None:
                 return AnalysisResult(
                     len(expected_notes), len(recorded.notes), len(matches), bpm,
-                    unreliable_reason="No se ha podido identificar bien el fragmento.",
+                    unreliable_reason="La toma está grabada. Se necesitan más coincidencias a lo largo del fragmento para evaluarla.",
                 )
             expected_notes, aligned, matches = diagnostic
             partial_scope = tuple(index for index, _ in expected_notes)
@@ -294,7 +319,7 @@ def compare_performance(
     )
     return AnalysisResult(
         len(expected_notes), len(recorded.notes), len(matches), bpm,
-        issues, _measure_tempos(reference, aligned) if notice is None else (),
+        issues, _measure_tempos(reference, aligned),
         unreliable_reason=notice, partial_scope=partial_scope,
     )
 

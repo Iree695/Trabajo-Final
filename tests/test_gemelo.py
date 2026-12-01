@@ -208,7 +208,7 @@ class WindowTests(unittest.TestCase):
             practice.finish_recording_button.click()
         self._wait_for_feedback()
         self.assertTrue(window.session.playback.active)
-        self.assertIn("identificar bien el fragmento", practice.result_notice.text())
+        self.assertIn("Se necesitan más coincidencias", practice.result_notice.text())
 
         practice.retry_take.click()
         self.assertFalse(window.session.playback.active)
