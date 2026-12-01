@@ -185,3 +185,29 @@ class PartialPracticeTests(unittest.TestCase):
             CorrectionGroup(1, 4, ("Toca Fa un poco después.",)),
             CorrectionGroup(2, None, ("Toca Fa un poco antes.",)),
         ])
+
+    def test_explains_the_extra_note_while_preserving_the_comparison(self):
+        notes = (62, 65, 64, 67, 65, 62, 60, 62)
+        reference = make_take((0, notes))
+        take = make_take((0, notes), (0, (None, 64)))
+        with TemporaryDirectory() as folder:
+            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
+            first = trainer.evaluate(reference, take)
+            issue, = first.current.analysis.issues
+            self.assertEqual(issue.kind, "extra")
+            self.assertEqual(issue.context.together, (65,))
+            self.assertEqual(issue.context.after, (64,))
+            self.assertEqual(first.corrections, ())
+            group, = first.reference_corrections
+            text, = group.instructions
+            self.assertIn("Tocaste Mi junto a Fa.", text)
+            self.assertIn("primero Fa y después Mi", text)
+
+            repeated = trainer.evaluate(reference, take)
+            self.assertEqual(repeated.previous, first.current)
+            self.assertEqual(repeated.corrections[0].instructions, ("Evita tocar Mi de más.",))
+            self.assertEqual(repeated.reference_corrections, first.reference_corrections)
+
+            changed = trainer.evaluate(reference, take, target_bpm=105)
+            self.assertIsNotNone(changed.current)
+            self.assertIsNone(changed.previous)
