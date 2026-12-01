@@ -68,8 +68,15 @@ export class PianoAudio {
         const voice = this.voices.get(key);
         if (!voice) return;
         const now = this.context.currentTime;
-        voice.gain.gain.cancelAndHoldAtTime(now);
-        voice.gain.gain.setTargetAtTime(0, now, 0.025);
+        const volume = voice.gain.gain;
+        if (typeof volume.cancelAndHoldAtTime === "function") {
+            volume.cancelAndHoldAtTime(now);
+        } else {
+            const level = volume.value;
+            volume.cancelScheduledValues(now);
+            volume.setValueAtTime(level, now);
+        }
+        volume.setTargetAtTime(0, now, 0.025);
         for (const oscillator of voice.oscillators) oscillator.stop(now + 0.13);
         this.voices.delete(key);
     }

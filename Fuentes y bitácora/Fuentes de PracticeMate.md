@@ -93,6 +93,7 @@ Estos estudios ayudan a justificar la práctica autónoma y la revisión de inte
 | Fuente | Uso en el proyecto |
 | --- | --- |
 | [W3C · Web MIDI API](https://www.w3.org/TR/webmidi/) | El navegador puede recibir los mensajes del dispositivo MIDI conectado al equipo del estudiante. La API requiere un contexto seguro y expone eventos de entrada y cambios de conexión. |
+| [W3C · Métodos de AudioParam](https://www.w3.org/TR/webaudio/#AudioParam-methods) | Describe cómo cancelar cambios de volumen programados y fijar un valor de partida para atenuar una nota al soltarla. |
 | [Chrome for Developers · Permiso para dispositivos MIDI](https://developer.chrome.com/blog/web-midi-permission-prompt?hl=en) | Chrome solicita permiso para la entrada MIDI, incluso para mensajes normales de nota. Un sitio que captura la interpretación debe contemplar el estado pendiente y el permiso denegado. |
 | [Pyodide · Descarga y despliegue](https://pyodide.org/en/0.27.7/usage/downloading-and-deploying.html) | El motor Python se carga en el navegador. La distribución versionada se sirve desde el CDN documentado por el proyecto. |
 | [GitHub Docs · Crear un sitio de GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site) | Describe cómo servir una carpeta de archivos estáticos desde un repositorio independiente y usar `.nojekyll` para publicarla directamente. |
