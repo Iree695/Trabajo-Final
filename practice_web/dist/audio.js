@@ -46,6 +46,7 @@ export class PianoAudio {
     note(frequency, intensity) {
         const now = this.context.currentTime;
         const gain = this.context.createGain();
+        const releaseGain = this.context.createGain();
         const fundamental = this.context.createOscillator();
         const overtone = this.context.createOscillator();
         const overtoneGain = this.context.createGain();
@@ -58,25 +59,17 @@ export class PianoAudio {
         gain.gain.setTargetAtTime(intensity * 0.045, now + 0.03, 0.26);
         fundamental.connect(gain);
         overtone.connect(overtoneGain).connect(gain);
-        gain.connect(this.output);
+        gain.connect(releaseGain).connect(this.output);
         fundamental.start(now);
         overtone.start(now);
-        return { gain, oscillators: [fundamental, overtone] };
+        return { releaseGain, oscillators: [fundamental, overtone] };
     }
 
     release(key) {
         const voice = this.voices.get(key);
         if (!voice) return;
         const now = this.context.currentTime;
-        const volume = voice.gain.gain;
-        if (typeof volume.cancelAndHoldAtTime === "function") {
-            volume.cancelAndHoldAtTime(now);
-        } else {
-            const level = volume.value;
-            volume.cancelScheduledValues(now);
-            volume.setValueAtTime(level, now);
-        }
-        volume.setTargetAtTime(0, now, 0.025);
+        voice.releaseGain.gain.setTargetAtTime(0, now, 0.025);
         for (const oscillator of voice.oscillators) oscillator.stop(now + 0.13);
         this.voices.delete(key);
     }

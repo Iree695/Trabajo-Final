@@ -1,4 +1,4 @@
-import { PianoAudio } from "./audio.js";
+import { PianoAudio } from "./audio.js?v=2";
 
 const $ = id => document.getElementById(id);
 const audio = new PianoAudio();
