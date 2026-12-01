@@ -1,5 +1,6 @@
 """Compara una toma MIDI con un fragmento a un tempo objetivo constante."""
 
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from fractions import Fraction
@@ -12,6 +13,7 @@ from piano_twin.midi_notes import MidiNote, MidiNotes, MusicalPosition
 
 
 CHORD_WINDOW_SECONDS = 0.035
+CHORD_NOTE_SPREAD_SECONDS = 0.080
 MIN_MATCH_FRACTION = 0.70
 MIN_PARTIAL_SPAN = 0.60
 MIN_DIAGNOSTIC_PART_FRACTION = 0.65
@@ -118,6 +120,7 @@ def _align(reference: list[_Onset], recorded: list[_Onset]) -> list[tuple[_Onset
 
 def _matched_notes(
     onsets: list[tuple[_Onset, _Onset]],
+    performance: list[_Onset],
 ) -> dict[int, tuple[int, MidiNote]]:
     matches = {}
     for expected, actual in onsets:
@@ -128,7 +131,47 @@ def _matched_notes(
             candidates = by_pitch.get(note.pitch)
             if candidates:
                 matches[index] = candidates.popleft()
+    _recover_chord_notes(onsets, performance, matches)
     return matches
+
+
+def _recover_chord_notes(onsets, performance, matches):
+    """Recupera notas del acorde que quedaron fuera del grupo de entrada inicial."""
+    if not any(len(expected.pitches) > 1 for expected, _ in onsets):
+        return
+
+    used = {played_index for played_index, _ in matches.values()}
+    available = defaultdict(list)
+    for played in performance:
+        for index, note in played.notes:
+            if index not in used:
+                available[note.pitch].append((index, note))
+    if not available:
+        return
+
+    for row, (expected, played) in enumerate(onsets):
+        if len(expected.pitches) < 2:
+            continue
+        earliest = played.time - CHORD_NOTE_SPREAD_SECONDS
+        latest = played.time + CHORD_NOTE_SPREAD_SECONDS
+        if row:
+            earliest = max(earliest, (onsets[row - 1][1].time + played.time) / 2)
+        if row + 1 < len(onsets):
+            latest = min(latest, (onsets[row + 1][1].time + played.time) / 2)
+
+        present = {note.pitch for index, note in expected.notes if index in matches}
+        for index, note in expected.notes:
+            candidates = available.get(note.pitch)
+            if note.pitch in present or not candidates:
+                continue
+            start = bisect_left(candidates, earliest, key=lambda item: item[1].start_seconds)
+            end = bisect_right(candidates, latest, key=lambda item: item[1].start_seconds)
+            closest = min((item for item in candidates[start:end] if item[0] not in used),
+                          key=lambda item: abs(item[1].start_seconds - played.time), default=None)
+            if closest is not None:
+                matches[index] = closest
+                used.add(closest[0])
+                present.add(note.pitch)
 
 
 def _reference_onsets(notes, start_tick, seconds_per_tick):
@@ -197,14 +240,14 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
             if len(part) < 3:
                 continue
             part_alignment = _align(_reference_onsets(part, start_tick, seconds_per_tick), actual)
-            part_matches = _matched_notes(part_alignment)
+            part_matches = _matched_notes(part_alignment, actual)
             if _partial_evidence(part_alignment, part_matches):
                 candidates.append((part, part_alignment, part_matches))
 
     combined = _combine_supported_parts(candidates)
     if combined and len(combined) < len(expected):
         combined_alignment = _align(_reference_onsets(combined, start_tick, seconds_per_tick), actual)
-        candidates.append((combined, combined_alignment, _matched_notes(combined_alignment)))
+        candidates.append((combined, combined_alignment, _matched_notes(combined_alignment, actual)))
 
     for candidate in candidates:
         part, part_alignment, part_matches = candidate
@@ -287,7 +330,7 @@ def compare_performance(
     seconds_per_tick = 60 / (bpm * reference.ticks_per_beat)
     actual = _performance_onsets(recorded.notes)
     aligned = _align(_reference_onsets(expected_notes, start_tick, seconds_per_tick), actual)
-    matches = _matched_notes(aligned)
+    matches = _matched_notes(aligned, actual)
     partial_scope = ()
     notice = None
     reliable = _reliable_match(expected_notes, aligned, len(matches), len(recorded.notes))

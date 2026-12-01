@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -69,6 +70,31 @@ class PartialPracticeTests(unittest.TestCase):
         self.assertTrue(result.reliable)
         self.assertEqual((result.matched_notes, result.reference_notes), (6, 6))
         self.assertTrue(result.partial_scope)
+
+    def test_chord_note_with_small_delay_keeps_its_pitch_and_actual_timing(self):
+        reference = read_midi_notes(make_take((0, UPPER), (1, LOWER)))
+        for delay, timing in ((-0.045, "early"), (0.045, "late")):
+            with self.subTest(delay=delay):
+                notes = [replace(note, start_seconds=note.start_seconds + delay)
+                         if note.pitch == 52 else note for note in reference.notes]
+                take = replace(reference, notes=tuple(sorted(notes, key=lambda note: note.start_seconds)))
+
+                result = compare_performance(reference, take, tolerance_ms=35, start_offset_seconds=0)
+                self.assertEqual(result.matched_notes, 16)
+                issue, = result.issues
+                self.assertEqual((issue.kind, issue.pitch), (timing, 52))
+                self.assertAlmostEqual(issue.deviation_ms, delay * 1000)
+
+    def test_a_nearby_wrong_pitch_is_still_counted_as_an_error(self):
+        reference = read_midi_notes(make_take((0, UPPER), (1, LOWER)))
+        notes = [replace(note, pitch=53, start_seconds=note.start_seconds + 0.045)
+                 if note.pitch == 52 else note for note in reference.notes]
+        take = replace(reference, notes=tuple(sorted(notes, key=lambda note: note.start_seconds)))
+
+        result = compare_performance(reference, take)
+        self.assertEqual(result.matched_notes, 15)
+        self.assertEqual({(issue.kind, issue.pitch) for issue in result.issues},
+                         {("missing", 52), ("extra", 53)})
 
     def test_unrelated_or_very_short_take_is_still_rejected(self):
         reference = read_midi_notes(make_take((0, UPPER), (1, LOWER)))
