@@ -121,7 +121,9 @@ class PracticeTrainer:
         if not analysis.reliable:
             return PracticeFeedback(notice=analysis.unreliable_reason)
 
-        signature = _exercise_key(score, first_measure, last_measure, analysis.target_bpm, tolerance_ms)
+        signature = _exercise_key(
+            score, first_measure, last_measure, analysis.target_bpm, tolerance_ms, analysis.partial_scope,
+        )
         current = PracticeAttempt(
             analysis, datetime.now(timezone.utc).isoformat(timespec="seconds"), metronome_enabled,
         )
@@ -168,13 +170,16 @@ class PracticeTrainer:
             position = MusicalPosition(**issue.pop("position"))
             issues.append(NoteIssue(position=position, **issue))
         tempos = tuple(MeasureTempo(**tempo) for tempo in raw.pop("tempos"))
+        partial_scope = tuple(raw.pop("partial_scope", ()))
         return PracticeAttempt(
-            AnalysisResult(issues=tuple(issues), tempos=tempos, **raw), recorded_at, bool(metronome),
+            AnalysisResult(issues=tuple(issues), tempos=tempos, partial_scope=partial_scope, **raw),
+            recorded_at, bool(metronome),
         )
 
 
 def _exercise_key(
-    score: MidiNotes, first: int, last: int | None, bpm: float, tolerance_ms: float
+    score: MidiNotes, first: int, last: int | None, bpm: float, tolerance_ms: float,
+    partial_scope: tuple[int, ...] = (),
 ) -> str:
     signature = (
         score.ticks_per_beat,
@@ -182,6 +187,8 @@ def _exercise_key(
         [(note.tick, note.pitch) for note in score.notes],
         first, last, float(bpm), float(tolerance_ms),
     )
+    if partial_scope:
+        signature += (partial_scope,)
     return sha256(json.dumps(signature).encode("utf-8")).hexdigest()
 
 

@@ -45,7 +45,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js");
+    engine = new Worker("./engine.worker.js?v=3");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -650,6 +650,10 @@ function renderFeedback(feedback) {
         row.insertCell().textContent = scores[index];
     }
     comparison.append(table);
+    if (result.partial_scope?.length) {
+        comparison.append(element("p", `Parte reconocida. Coincidieron ${result.matched_notes} de las ` +
+            `${result.recorded_notes} notas tocadas. Las incidencias corresponden a la parte evaluada.`));
+    }
     grid.append(comparison);
     const kinds = { missing: "falta", extra: "sobra", early: "adelantada", late: "retrasada" };
     const statuses = { corrected: "corregida", new: "nueva", improved: "mejorada", worse: "empeorada", persistent: "persiste" };

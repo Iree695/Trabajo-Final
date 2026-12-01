@@ -1,0 +1,67 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import mido
+
+from piano_twin.midi_notes import read_midi_notes
+from practice_mate.analysis import compare_performance
+from practice_mate.practice import PracticeTrainer
+
+
+UPPER = (64, 65, 67, 69, 67, 65, 64, 62)
+LOWER = (48, 50, 52, 48, 47, 45, 50, 48)
+
+
+def make_take(*parts):
+    midi = mido.MidiFile(ticks_per_beat=480)
+    for channel, pitches in parts:
+        track = midi.add_track()
+        previous = 0
+        for beat, pitch in enumerate(pitches):
+            if pitch is None:
+                continue
+            start = beat * 480
+            track.append(mido.Message("note_on", channel=channel, note=pitch, time=start - previous))
+            track.append(mido.Message("note_off", channel=channel, note=pitch, time=240))
+            previous = start + 240
+    return midi
+
+
+class PartialPracticeTests(unittest.TestCase):
+    def test_one_part_reports_its_omission_and_tracks_its_correction(self):
+        reference = make_take((0, UPPER), (1, LOWER))
+        with TemporaryDirectory() as folder:
+            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
+            incomplete = (*UPPER[:2], None, *UPPER[3:])
+            first = trainer.evaluate(reference, make_take((0, incomplete))).current
+            self.assertTrue(first.analysis.partial_scope)
+            self.assertEqual([(issue.kind, issue.pitch) for issue in first.analysis.issues], [("missing", 67)])
+
+            second = trainer.evaluate(reference, make_take((0, UPPER)))
+            self.assertEqual(second.previous, first)
+            self.assertEqual([change.status for change in second.changes], ["corrected"])
+
+            lower = trainer.evaluate(reference, make_take((0, LOWER)))
+            self.assertTrue(lower.current.analysis.partial_scope)
+            self.assertIsNone(lower.previous)
+
+            both = trainer.evaluate(reference, make_take((0, UPPER), (0, LOWER)))
+            self.assertEqual(both.current.analysis.matched_notes, 16)
+            self.assertFalse(both.current.analysis.partial_scope)
+            self.assertIsNone(both.previous)
+
+    def test_single_channel_polyphony_accepts_a_recognizable_part(self):
+        reference = read_midi_notes(make_take((0, UPPER), (0, LOWER)))
+        take = read_midi_notes(make_take((0, UPPER)))
+        result = compare_performance(reference, take)
+        self.assertTrue(result.reliable)
+        self.assertEqual(result.matched_notes, 8)
+        self.assertTrue(result.partial_scope)
+
+    def test_unrelated_or_very_short_take_is_still_rejected(self):
+        reference = read_midi_notes(make_take((0, UPPER), (1, LOWER)))
+        for notes in ((72,) * 8, UPPER[:3]):
+            with self.subTest(notes=notes):
+                take = read_midi_notes(make_take((0, notes)))
+                self.assertFalse(compare_performance(reference, take).reliable)

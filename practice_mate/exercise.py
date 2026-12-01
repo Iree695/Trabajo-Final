@@ -129,6 +129,8 @@ def exercise_feedback_sections(feedback: PracticeFeedback, settings: ExerciseSet
         return header, []
 
     current = feedback.current.analysis
+    if current.partial_scope:
+        header += " · Evaluación de la parte reconocida"
     previous = feedback.previous.analysis if feedback.previous else None
     comparison = []
     if previous is not None:

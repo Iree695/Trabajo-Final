@@ -4,6 +4,8 @@ La web reúne el Gemelo y PracticeMate en dos secciones. El navegador recibe el 
 
 El Gemelo reproduce y exporta tomas MIDI. En PracticeMate, el selector **Ejercicio** contiene los MIDI de `referencias_midi/`. También puedes cargar una referencia propia, escuchar el fragmento, grabar con metrónomo y comparar dos tomas. **Nueva sesión de práctica** inicia un historial separado en el mismo navegador.
 
+Puedes tocar una parte de la referencia. Cuando el sistema reconoce una pista MIDI o una secuencia suficientemente larga de la obra, muestra **Parte reconocida** y evalúa las notas y el ritmo de esa interpretación. Para medir el progreso se comparan tomas con el mismo fragmento, tempo y conjunto de notas de referencia evaluadas.
+
 ## Ejecutar en local
 
 Desde la carpeta raíz del proyecto con el entorno Python preparado:

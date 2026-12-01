@@ -13,6 +13,7 @@ from piano_twin.midi_notes import MidiNote, MidiNotes, MusicalPosition
 
 CHORD_WINDOW_SECONDS = 0.035
 MIN_MATCH_FRACTION = 0.70
+MIN_PARTIAL_SPAN = 0.60
 MAX_ALIGNMENT_CELLS = 2_000_000
 
 
@@ -41,6 +42,7 @@ class AnalysisResult:
     issues: tuple[NoteIssue, ...] = ()
     tempos: tuple[MeasureTempo, ...] = ()
     unreliable_reason: str | None = None
+    partial_scope: tuple[int, ...] = ()
 
     @property
     def reliable(self) -> bool:
@@ -126,6 +128,63 @@ def _matched_notes(
     return matches
 
 
+def _reference_onsets(notes, start_tick, seconds_per_tick):
+    onsets = []
+    for tick, items in groupby(notes, key=lambda item: item[1].tick):
+        chord = tuple(items)
+        onsets.append(_Onset(chord, float(tick - start_tick) * seconds_per_tick,
+                            Counter(note.pitch for _, note in chord)))
+    return onsets
+
+
+def _reliable_match(expected, aligned, count, recorded_count):
+    if not aligned or count < MIN_MATCH_FRACTION * max(len(expected), recorded_count):
+        return False
+    first, last = _matched_tick_range(aligned)
+    midpoint = (expected[0][1].tick + expected[-1][1].tick) / 2
+    return first <= midpoint <= last
+
+
+def _matched_tick_range(aligned):
+    return aligned[0][0].notes[0][1].tick, aligned[-1][0].notes[0][1].tick
+
+
+def _partial_evidence(aligned, matches):
+    return len(aligned) >= 3 and len({note.pitch for _, note in matches.values()}) >= 2
+
+
+def _recognize_part(expected, actual, aligned, matches, recorded_count, start_tick, seconds_per_tick,
+                    *, infer_from_matches):
+    channels = defaultdict(list)
+    for index, note in expected:
+        channels[note.channel].append((index, note))
+
+    best = None
+    best_count = 0
+    if len(channels) > 1:
+        for part in channels.values():
+            if len(part) < 3:
+                continue
+            part_alignment = _align(_reference_onsets(part, start_tick, seconds_per_tick), actual)
+            part_matches = _matched_notes(part_alignment)
+            if (_reliable_match(part, part_alignment, len(part_matches), recorded_count)
+                    and _partial_evidence(part_alignment, part_matches) and len(part_matches) > best_count):
+                best = (part, part_alignment, part_matches)
+                best_count = len(part_matches)
+
+    if not infer_from_matches or len(matches) <= best_count:
+        return best
+    is_polyphonic = len(channels) > 1 or any(len(onset.notes) > 1 for onset, _ in aligned)
+    if is_polyphonic and len(matches) >= MIN_MATCH_FRACTION * recorded_count and _partial_evidence(aligned, matches):
+        first, last = _matched_tick_range(aligned)
+        span = expected[-1][1].tick - expected[0][1].tick
+        if last - first >= MIN_PARTIAL_SPAN * span:
+            # Sin una pista identificable solo podemos evaluar las notas alineadas y las extras.
+            played_part = [entry for entry in expected if entry[0] in matches]
+            return played_part, aligned, matches
+    return best
+
+
 def _measure_tempos(
     reference: MidiNotes, aligned: list[tuple[_Onset, _Onset]]
 ) -> tuple[MeasureTempo, ...]:
@@ -182,26 +241,24 @@ def compare_performance(
                               unreliable_reason="No se registraron notas en el intento.")
 
     seconds_per_tick = 60 / (bpm * reference.ticks_per_beat)
-    expected_onsets = []
-    for tick, items in groupby(expected_notes, key=lambda item: item[1].tick):
-        chord = tuple(items)
-        expected_onsets.append(_Onset(
-            chord, float(tick - start_tick) * seconds_per_tick,
-            Counter(note.pitch for _, note in chord),
-        ))
-    aligned = _align(expected_onsets, _performance_onsets(recorded.notes))
+    actual = _performance_onsets(recorded.notes)
+    aligned = _align(_reference_onsets(expected_notes, start_tick, seconds_per_tick), actual)
     matches = _matched_notes(aligned)
-    midpoint = (expected_notes[0][1].tick + expected_notes[-1][1].tick) / 2
-    matched_ticks = [reference.notes[index].tick for index in matches]
-    enough_matches = len(matches) >= MIN_MATCH_FRACTION * max(
-        len(expected_notes), len(recorded.notes)
-    )
-    covers_passage = bool(matched_ticks) and min(matched_ticks) <= midpoint <= max(matched_ticks)
-    if not enough_matches or not covers_passage:
-        return AnalysisResult(
-            len(expected_notes), len(recorded.notes), len(matches), bpm,
-            unreliable_reason="No se ha podido identificar bien el fragmento.",
+    partial_scope = ()
+    reliable = _reliable_match(expected_notes, aligned, len(matches), len(recorded.notes))
+    if len(matches) < len(expected_notes) or not reliable:
+        part = _recognize_part(
+            expected_notes, actual, aligned, matches, len(recorded.notes), start_tick, seconds_per_tick,
+            infer_from_matches=not reliable,
         )
+        if part is not None and (not reliable or len(part[2]) >= len(matches)):
+            expected_notes, aligned, matches = part
+            partial_scope = tuple(index for index, _ in expected_notes)
+        elif not reliable:
+            return AnalysisResult(
+                len(expected_notes), len(recorded.notes), len(matches), bpm,
+                unreliable_reason="No se ha podido identificar bien el fragmento.",
+            )
 
     offset = start_offset_seconds
     if offset is None:
@@ -213,7 +270,7 @@ def compare_performance(
     )
     return AnalysisResult(
         len(expected_notes), len(recorded.notes), len(matches), bpm,
-        issues, _measure_tempos(reference, aligned),
+        issues, _measure_tempos(reference, aligned), partial_scope=partial_scope,
     )
 
 
