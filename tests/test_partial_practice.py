@@ -4,8 +4,9 @@ from tempfile import TemporaryDirectory
 
 import mido
 
-from piano_twin.midi_notes import read_midi_notes
-from practice_mate.analysis import compare_performance
+from piano_twin.midi_notes import Meter, MusicalPosition, read_midi_notes
+from practice_mate.analysis import NoteIssue, compare_performance
+from practice_mate.feedback_text import CorrectionGroup, correction_groups
 from practice_mate.practice import PracticeTrainer
 
 
@@ -89,8 +90,8 @@ class PartialPracticeTests(unittest.TestCase):
             self.assertIsNone(feedback.current)
             self.assertIn("orientativo", feedback.notice)
             self.assertIn("8 de las 12", feedback.details[0])
-            self.assertIn("compás 1, pulso 2", feedback.details[1])
-            self.assertIn("Re♯4", feedback.details[1])
+            self.assertIn("compás 1", feedback.details[1])
+            self.assertIn("cambiar Mi bemol por Re", feedback.details[1])
             corrected = trainer.evaluate(reference, make_take((0, melody)))
             self.assertIsNotNone(corrected.current)
             self.assertIsNone(corrected.previous)
@@ -130,3 +131,31 @@ class PartialPracticeTests(unittest.TestCase):
             self.assertIn("toma es breve", feedback.notice)
             self.assertIn("4 notas", feedback.details[0])
             self.assertIn("Re4, Re4, Re4, Fa4", feedback.details[1])
+
+    def test_corrections_group_by_measure_and_describe_what_to_do(self):
+        issues = (
+            NoteIssue("missing", MusicalPosition(2, 2.75), 70, 5),
+            NoteIssue("extra", MusicalPosition(2, 2.77), 71, None),
+            NoteIssue("extra", MusicalPosition(3, 3.13), 67, None),
+            NoteIssue("late", MusicalPosition(4, 1), 65, 10, 160),
+            NoteIssue("late", MusicalPosition(4, 2.5), 65, 12, 180),
+        )
+        self.assertEqual(list(correction_groups(issues, meters=(Meter(0, 1, 3, 4),))), [
+            CorrectionGroup(2, None, ("Cambia Si por Si bemol.",)),
+            CorrectionGroup(3, None, ("Evita tocar Sol de más.",)),
+            CorrectionGroup(4, None, ("Toca Fa un poco antes. Esto pasó 2 veces aquí.",)),
+        ])
+
+    def test_only_four_four_measures_group_corrections_by_whole_beats(self):
+        meters = (Meter(0, 1, 4, 4), Meter(1920, 2, 3, 4))
+        issues = (
+            NoteIssue("missing", MusicalPosition(1, 2.95), 70, 5),
+            NoteIssue("extra", MusicalPosition(1, 3.05), 71, None),
+            NoteIssue("early", MusicalPosition(1, 4.75), 65, 8, -150),
+            NoteIssue("late", MusicalPosition(2, 2.5), 65, 10, 170),
+        )
+        self.assertEqual(list(correction_groups(issues, meters=meters)), [
+            CorrectionGroup(1, 2, ("Cambia Si por Si bemol.",)),
+            CorrectionGroup(1, 4, ("Toca Fa un poco después.",)),
+            CorrectionGroup(2, None, ("Toca Fa un poco antes.",)),
+        ])

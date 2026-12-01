@@ -17,6 +17,7 @@ from piano_twin.midi import note_name
 from piano_twin.midi_notes import MidiNotes, MusicalPosition, read_midi_notes
 
 from .analysis import AnalysisResult, MeasureTempo, NoteIssue, compare_performance
+from .feedback_text import CorrectionGroup, correction_groups, is_close_substitution, simple_note
 
 
 MIN_TIMING_CHANGE_MS = 20
@@ -56,6 +57,7 @@ class PracticeFeedback:
     details: tuple[str, ...] = ()
     suggested_last_measure: int | None = None
     evaluated_last_measure: int | None = None
+    corrections: tuple[CorrectionGroup, ...] = ()
 
 
 class PracticeTrainer:
@@ -149,8 +151,10 @@ class PracticeTrainer:
         )
         previous = self._record_attempt(signature, current, capture_id)
         changes = _compare_issues(previous.analysis.issues, analysis.issues) if previous else ()
+        corrections = tuple(correction_groups(analysis.issues, changes if previous else None, meters=score.meters))
         return PracticeFeedback(current, previous, changes, _recommend(analysis, first_measure),
-                                details=details, evaluated_last_measure=evaluated_last_measure)
+                                details=details, evaluated_last_measure=evaluated_last_measure,
+                                corrections=corrections)
 
     def _record_attempt(
         self, signature: str, current: PracticeAttempt, capture_id: int | None
@@ -227,16 +231,13 @@ def _diagnostic_details(result: AnalysisResult) -> tuple[str, ...]:
     missing = [issue for issue in result.issues if issue.kind == "missing"]
     for wanted in missing:
         for played in extras:
-            if (wanted.position.measure == played.position.measure
-                    and abs(wanted.position.beat - played.position.beat) <= 0.25
-                    and abs(wanted.pitch - played.pitch) == 1):
-                return (summary, f"Revisa el compás {wanted.position.measure}, pulso {wanted.position.beat:g}. "
-                        f"La referencia tiene {note_name(wanted.pitch)} y se grabó {note_name(played.pitch)} "
-                        "cerca de ese pulso.")
+            if is_close_substitution(wanted, played):
+                return (summary, f"En el compás {wanted.position.measure}, prueba a cambiar "
+                        f"{simple_note(played.pitch)} por {simple_note(wanted.pitch)}.")
     if missing:
         note = missing[0]
-        return (summary, f"Escucha el compás {note.position.measure} de la referencia y comprueba "
-                f"la entrada de {note_name(note.pitch)}.")
+        return (summary, f"Escucha el compás {note.position.measure} y fíjate en dónde suena "
+                f"{simple_note(note.pitch)}.")
     return (summary, "Escucha la toma y compárala con el fragmento antes de repetir.")
 
 
@@ -337,7 +338,7 @@ def _recommend(result: AnalysisResult, first_measure: int) -> Recommendation | N
             tempo_advice = Recommendation(
                 max(first_measure, measure - 1), measure, goal, True,
                 f"{observation} "
-                f"Practica la entrada y mantén el pulso del metrónomo a {goal:g} BPM.",
+                f"Pon el metrónomo a {goal:g} BPM y toca siguiendo los clics.",
             )
     if tempo_advice:
         return tempo_advice
@@ -346,16 +347,6 @@ def _recommend(result: AnalysisResult, first_measure: int) -> Recommendation | N
     if not counts:
         return None
     measure, _ = counts.most_common(1)[0]
-    issue = next(issue for issue in result.issues if issue.position.measure == measure)
-    note = note_name(issue.pitch)
-    beat = issue.position.beat
-    action = {
-        "missing": f"Incluye la nota {note}",
-        "extra": f"Evita añadir la nota {note}",
-        "early": f"Retrasa la entrada de {note} hasta el pulso",
-        "late": f"Prepara antes la entrada de {note}",
-    }[issue.kind]
-    return Recommendation(
-        measure, measure, goal, False,
-        f"{action} en el compás {measure}, pulso {beat:g}.",
-    )
+    corrections = next(correction_groups(issue for issue in result.issues if issue.position.measure == measure))
+    return Recommendation(measure, measure, goal, False,
+                          f"Vuelve a tocar el compás {measure}. {corrections.instructions[0]}")

@@ -26,6 +26,7 @@ MODULES = (
     "piano_twin/recording.py",
     "practice_mate/__init__.py",
     "practice_mate/analysis.py",
+    "practice_mate/feedback_text.py",
     "practice_mate/practice.py",
 )
 

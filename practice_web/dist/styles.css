@@ -98,6 +98,8 @@ select { appearance: none; padding-right: 2.15rem; max-width: 100%; background-i
 .result-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .85rem; }
 .result-grid .wide { grid-column: 1 / -1; }
 .result-grid h2 { margin-bottom: .7rem; }
+.corrections h3 { margin: .85rem 0 .35rem; }
+.corrections h4 { margin: .5rem 0 .25rem; font-size: .95rem; }
 .result-grid table { width: 100%; border-collapse: collapse; }
 .result-grid th, .result-grid td { padding: .45rem .5rem; text-align: left; border-bottom: 1px solid var(--border); }
 .result-grid ul { padding-inline-start: 1.2rem; margin: 0; }

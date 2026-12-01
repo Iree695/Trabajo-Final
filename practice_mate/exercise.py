@@ -10,8 +10,6 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QTextEdit, QVBoxLayout,
 )
 
-from piano_twin.midi import note_name
-
 from .practice import PracticeFeedback
 
 
@@ -150,22 +148,17 @@ def exercise_feedback_sections(feedback: PracticeFeedback, settings: ExerciseSet
         comparison.append("Primer intento comparable. Se muestran los resultados frente a la referencia.")
         comparison.append(f"Notas emparejadas: {current.matched_notes}/{current.reference_notes}.")
 
-    changes_title = "Qué cambió" if previous is not None else "Incidencias por compás y pulso"
-    kinds = {"missing": "falta", "extra": "sobra", "early": "adelantada", "late": "retrasada"}
-    statuses = {"corrected": "corregida", "new": "nueva", "improved": "mejorada",
-                "worse": "empeorada", "persistent": "persiste"}
-    changes = ([(change.current or change.previous, statuses[change.status])
-                for change in feedback.changes] if previous else
-               [(issue, "") for issue in current.issues])
+    changes_title = "Qué cambió" if previous else "Qué corregir"
     differences = []
-    for issue, status in changes:
-        position = issue.position
-        timing = f" ({issue.deviation_ms:+.0f} ms)" if issue.deviation_ms is not None else ""
-        change = f" · {status}" if status else ""
-        differences.append(f"Compás {position.measure}, pulso {position.beat:.2f} · "
-                           f"{note_name(issue.pitch)} {kinds[issue.kind]}{timing}{change}")
+    last_measure = None
+    for group in feedback.corrections:
+        if group.measure != last_measure:
+            differences.append(f"Compás {group.measure}")
+            last_measure = group.measure
+        prefix = f"Pulso {group.beat}. " if group.beat is not None else ""
+        differences.append(prefix + " ".join(group.instructions))
     if not differences:
-        differences.append("Sin incidencias.")
+        differences.append("Esta parte te salió bien.")
 
     tempos = []
     if current.tempos:

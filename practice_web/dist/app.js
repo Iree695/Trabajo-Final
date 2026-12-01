@@ -45,7 +45,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=6");
+    engine = new Worker("./engine.worker.js?v=7");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -622,6 +622,29 @@ function issueCounts(attempt) {
     return [notes, all.length - notes];
 }
 
+function renderCorrections(feedback) {
+    const section = element("section", "", "card corrections");
+    section.append(element("h2", feedback.previous ? "Qué cambió" : "Qué corregir"));
+    if (!feedback.corrections) {
+        section.append(element("p", "Reinicia PracticeMate para ver las correcciones por compás."));
+    } else if (!feedback.corrections.length) {
+        section.append(element("p", "Esta parte te salió bien."));
+    } else {
+        let lastMeasure;
+        for (const { measure, beat, instructions } of feedback.corrections) {
+            if (measure !== lastMeasure) {
+                section.append(element("h3", `Compás ${measure}`));
+                lastMeasure = measure;
+            }
+            if (beat !== null) section.append(element("h4", `Pulso ${beat}`));
+            const list = element("ul");
+            for (const text of instructions) list.append(element("li", text));
+            section.append(list);
+        }
+    }
+    return section;
+}
+
 function renderFeedback(feedback) {
     const parent = $("result-content");
     const hasResult = Boolean(feedback?.current);
@@ -651,7 +674,7 @@ function renderFeedback(feedback) {
         }
         return;
     }
-    const { current, previous, changes, recommendation } = feedback;
+    const { current, previous, recommendation } = feedback;
     const result = current.analysis;
     const grid = element("div", "", "result-grid");
     const comparison = element("section", "", "card wide");
@@ -679,13 +702,7 @@ function renderFeedback(feedback) {
             `${result.recorded_notes} notas tocadas. Las incidencias corresponden a la parte evaluada.`));
     }
     grid.append(comparison);
-    const kinds = { missing: "falta", extra: "sobra", early: "adelantada", late: "retrasada" };
-    const statuses = { corrected: "corregida", new: "nueva", improved: "mejorada", worse: "empeorada", persistent: "persiste" };
-    const issues = previous ? changes.map(change => [change.current ?? change.previous, statuses[change.status]]) :
-        result.issues.map(issue => [issue, ""]);
-    const rows = issues.map(([issue, status]) =>
-        `Compás ${issue.position.measure}, pulso ${Number(issue.position.beat.toFixed(2))} · ${noteName(issue.pitch)} ${kinds[issue.kind]}${status ? ` · ${status}` : ""}`);
-    grid.append(listSection(previous ? "Qué cambió" : "Incidencias", rows.length ? rows : ["Sin incidencias."]));
+    grid.append(renderCorrections(feedback));
     const tempos = result.tempos.map(item => `Compás ${item.measure} · ${Math.round(item.bpm)} BPM`);
     grid.append(listSection("Tempo por compás", tempos.length ? tempos : ["La toma tiene pocos intervalos para estimar el tempo."]));
     const advice = element("section", "", "card wide recommendation");

@@ -178,12 +178,13 @@ class WindowTests(unittest.TestCase):
     def test_real_ui_routes_recording_history_and_recommendation(self):
         self._finish_attempt(synthetic_take(omit=2))
         dialog = self.window.result_dialog
-        self.assertIn("Compás 1, pulso 3.00", dialog.details.toPlainText())
+        self.assertIn("Compás 1", dialog.details.toPlainText())
+        self.assertIn("Pulso 3. Añade la nota Mi.", dialog.details.toPlainText())
         self.assertTrue(dialog.apply_button.isEnabled())
         dialog.without_click.click()
         self._finish_attempt(synthetic_take())
         self.assertIn("1 → 0", dialog.details.toPlainText())
-        self.assertIn("corregida", dialog.details.toPlainText())
+        self.assertIn("Esta vez sí tocaste Mi.", dialog.details.toPlainText())
         with closing(sqlite3.connect(self.window.trainer.history_path)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM attempts JOIN captures "
                                         "ON attempts.capture_id = captures.id").fetchone()[0], 2)
