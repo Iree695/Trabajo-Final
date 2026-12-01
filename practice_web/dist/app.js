@@ -45,7 +45,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=3");
+    engine = new Worker("./engine.worker.js?v=4");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -626,6 +626,9 @@ function renderFeedback(feedback) {
     $("result-actions").hidden = false;
     if (!hasResult) {
         parent.replaceChildren(element("p", feedback?.notice || "La toma no se pudo analizar.", "result-error"));
+        if (feedback?.details?.length) {
+            parent.append(listSection("Qué revisar", feedback.details));
+        }
         return;
     }
     const { current, previous, changes, recommendation } = feedback;

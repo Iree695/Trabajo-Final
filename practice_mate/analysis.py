@@ -14,6 +14,9 @@ from piano_twin.midi_notes import MidiNote, MidiNotes, MusicalPosition
 CHORD_WINDOW_SECONDS = 0.035
 MIN_MATCH_FRACTION = 0.70
 MIN_PARTIAL_SPAN = 0.60
+MIN_DIAGNOSTIC_PART_FRACTION = 0.65
+MIN_DIAGNOSTIC_TAKE_FRACTION = 0.45
+MIN_DIAGNOSTIC_SPAN = 0.75
 MAX_ALIGNMENT_CELLS = 2_000_000
 
 
@@ -153,6 +156,16 @@ def _partial_evidence(aligned, matches):
     return len(aligned) >= 3 and len({note.pitch for _, note in matches.values()}) >= 2
 
 
+def _supports_diagnostic(part, aligned, matches, recorded_count):
+    count = len(matches)
+    if (count < max(8, MIN_DIAGNOSTIC_PART_FRACTION * len(part),
+                    MIN_DIAGNOSTIC_TAKE_FRACTION * recorded_count)
+            or len({note.pitch for _, note in matches.values()}) < 4):
+        return False
+    first, last = _matched_tick_range(aligned)
+    return last - first >= MIN_DIAGNOSTIC_SPAN * (part[-1][1].tick - part[0][1].tick)
+
+
 def _recognize_part(expected, actual, aligned, matches, recorded_count, start_tick, seconds_per_tick,
                     *, infer_from_matches):
     channels = defaultdict(list)
@@ -161,6 +174,8 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
 
     best = None
     best_count = 0
+    diagnostic = None
+    diagnostic_count = 0
     if len(channels) > 1:
         for part in channels.values():
             if len(part) < 3:
@@ -171,9 +186,13 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
                     and _partial_evidence(part_alignment, part_matches) and len(part_matches) > best_count):
                 best = (part, part_alignment, part_matches)
                 best_count = len(part_matches)
+            elif (infer_from_matches and len(part_matches) > diagnostic_count
+                  and _supports_diagnostic(part, part_alignment, part_matches, recorded_count)):
+                diagnostic = (part, part_alignment, part_matches)
+                diagnostic_count = len(part_matches)
 
     if not infer_from_matches or len(matches) <= best_count:
-        return best
+        return best, diagnostic
     is_polyphonic = len(channels) > 1 or any(len(onset.notes) > 1 for onset, _ in aligned)
     if is_polyphonic and len(matches) >= MIN_MATCH_FRACTION * recorded_count and _partial_evidence(aligned, matches):
         first, last = _matched_tick_range(aligned)
@@ -181,8 +200,8 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
         if last - first >= MIN_PARTIAL_SPAN * span:
             # Sin una pista identificable solo podemos evaluar las notas alineadas y las extras.
             played_part = [entry for entry in expected if entry[0] in matches]
-            return played_part, aligned, matches
-    return best
+            return (played_part, aligned, matches), diagnostic
+    return best, diagnostic
 
 
 def _measure_tempos(
@@ -245,9 +264,10 @@ def compare_performance(
     aligned = _align(_reference_onsets(expected_notes, start_tick, seconds_per_tick), actual)
     matches = _matched_notes(aligned)
     partial_scope = ()
+    notice = None
     reliable = _reliable_match(expected_notes, aligned, len(matches), len(recorded.notes))
     if len(matches) < len(expected_notes) or not reliable:
-        part = _recognize_part(
+        part, diagnostic = _recognize_part(
             expected_notes, actual, aligned, matches, len(recorded.notes), start_tick, seconds_per_tick,
             infer_from_matches=not reliable,
         )
@@ -255,10 +275,14 @@ def compare_performance(
             expected_notes, aligned, matches = part
             partial_scope = tuple(index for index, _ in expected_notes)
         elif not reliable:
-            return AnalysisResult(
-                len(expected_notes), len(recorded.notes), len(matches), bpm,
-                unreliable_reason="No se ha podido identificar bien el fragmento.",
-            )
+            if diagnostic is None:
+                return AnalysisResult(
+                    len(expected_notes), len(recorded.notes), len(matches), bpm,
+                    unreliable_reason="No se ha podido identificar bien el fragmento.",
+                )
+            expected_notes, aligned, matches = diagnostic
+            partial_scope = tuple(index for index, _ in expected_notes)
+            notice = "Se reconoce parte del fragmento. El resultado es orientativo."
 
     offset = start_offset_seconds
     if offset is None:
@@ -270,7 +294,8 @@ def compare_performance(
     )
     return AnalysisResult(
         len(expected_notes), len(recorded.notes), len(matches), bpm,
-        issues, _measure_tempos(reference, aligned), partial_scope=partial_scope,
+        issues, _measure_tempos(reference, aligned) if notice is None else (),
+        unreliable_reason=notice, partial_scope=partial_scope,
     )
 
 

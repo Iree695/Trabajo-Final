@@ -53,6 +53,7 @@ class PracticeFeedback:
     changes: tuple[IssueChange, ...] = ()
     recommendation: Recommendation | None = None
     notice: str | None = None
+    details: tuple[str, ...] = ()
 
 
 class PracticeTrainer:
@@ -119,7 +120,7 @@ class PracticeTrainer:
             tolerance_ms=tolerance_ms, start_offset_seconds=start_offset_seconds,
         )
         if not analysis.reliable:
-            return PracticeFeedback(notice=analysis.unreliable_reason)
+            return PracticeFeedback(notice=analysis.unreliable_reason, details=_diagnostic_details(analysis))
 
         signature = _exercise_key(
             score, first_measure, last_measure, analysis.target_bpm, tolerance_ms, analysis.partial_scope,
@@ -175,6 +176,32 @@ class PracticeTrainer:
             AnalysisResult(issues=tuple(issues), tempos=tempos, partial_scope=partial_scope, **raw),
             recorded_at, bool(metronome),
         )
+
+
+def _diagnostic_details(result: AnalysisResult) -> tuple[str, ...]:
+    if not result.recorded_notes:
+        return ()
+    if not result.partial_scope:
+        return (f"Se grabaron {result.recorded_notes} notas. Coincidieron {result.matched_notes} con la referencia.",
+                "Escucha el fragmento y comprueba el compás de inicio antes de repetir.")
+
+    summary = (f"Coincidieron {result.matched_notes} de las {result.reference_notes} notas "
+               "de la parte más parecida de la referencia.")
+    extras = [issue for issue in result.issues if issue.kind == "extra"]
+    missing = [issue for issue in result.issues if issue.kind == "missing"]
+    for wanted in missing:
+        for played in extras:
+            if (wanted.position.measure == played.position.measure
+                    and abs(wanted.position.beat - played.position.beat) <= 0.25
+                    and abs(wanted.pitch - played.pitch) == 1):
+                return (summary, f"Revisa el compás {wanted.position.measure}, pulso {wanted.position.beat:g}. "
+                        f"La referencia tiene {note_name(wanted.pitch)} y se grabó {note_name(played.pitch)} "
+                        "cerca de ese pulso.")
+    if missing:
+        note = missing[0]
+        return (summary, f"Escucha el compás {note.position.measure} de la referencia y comprueba "
+                f"la entrada de {note_name(note.pitch)}.")
+    return (summary, "Escucha la toma y compárala con el fragmento antes de repetir.")
 
 
 def _exercise_key(

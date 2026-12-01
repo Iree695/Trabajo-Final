@@ -65,3 +65,22 @@ class PartialPracticeTests(unittest.TestCase):
             with self.subTest(notes=notes):
                 take = read_midi_notes(make_take((0, notes)))
                 self.assertFalse(compare_performance(reference, take).reliable)
+
+    def test_close_part_gets_a_concrete_hint_without_entering_the_comparison(self):
+        melody = (60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79)
+        reference = make_take((0, melody), (1, (48,) * len(melody)))
+        played = list(melody)
+        for beat in (1, 4, 7, 9):
+            played[beat] += 1
+
+        with TemporaryDirectory() as folder:
+            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
+            feedback = trainer.evaluate(reference, make_take((0, played)))
+            self.assertIsNone(feedback.current)
+            self.assertIn("orientativo", feedback.notice)
+            self.assertIn("8 de las 12", feedback.details[0])
+            self.assertIn("compás 1, pulso 2", feedback.details[1])
+            self.assertIn("Re♯4", feedback.details[1])
+            corrected = trainer.evaluate(reference, make_take((0, melody)))
+            self.assertIsNotNone(corrected.current)
+            self.assertIsNone(corrected.previous)

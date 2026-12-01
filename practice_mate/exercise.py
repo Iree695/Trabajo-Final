@@ -118,7 +118,7 @@ class ExerciseResult(QDialog):
 def format_exercise_feedback(feedback: PracticeFeedback, settings: ExerciseSettings) -> str:
     header, sections = exercise_feedback_sections(feedback, settings)
     if feedback.notice:
-        return f"{header}\n\n{feedback.notice}"
+        return "\n\n".join((header, feedback.notice, *feedback.details))
     return "\n\n".join([header, *("\n".join([title, *rows]) for title, rows in sections)])
 
 

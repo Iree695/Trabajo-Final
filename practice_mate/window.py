@@ -280,7 +280,8 @@ class PracticeWindow(QDialog):
             self.result_notice.hide()
         else:
             self.details.clear()
-            self.result_notice.setText(feedback.notice or "No hay resultado para esta toma.")
+            notice = feedback.notice or "No hay resultado para esta toma."
+            self.result_notice.setText("\n\n".join((notice, *feedback.details)))
             self.result_notice.show()
         self.details.setVisible(has_result)
         self.with_click.setVisible(has_result)
