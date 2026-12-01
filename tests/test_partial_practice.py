@@ -92,6 +92,18 @@ class PartialPracticeTests(unittest.TestCase):
         self.assertEqual((result.matched_notes, result.reference_notes), (6, 6))
         self.assertTrue(result.partial_scope)
 
+    def test_partial_analysis_accepts_forty_percent_with_enough_matches_across_the_piece(self):
+        melody = (*UPPER, 64, 67, 69, 71)
+        reference = read_midi_notes(make_take((0, melody), (1, (*LOWER, 48, 50, 52, 48))))
+        take = read_midi_notes(make_take((0, melody), (0, (90,) * 12), (0, (91,) * 6)))
+        result = compare_performance(reference, take)
+        self.assertTrue(result.reliable)
+        self.assertEqual((result.matched_notes, result.recorded_notes), (12, 30))
+        self.assertTrue(result.partial_scope)
+
+        with_more_extras = read_midi_notes(make_take((0, melody), (0, (90,) * 12), (0, (91,) * 7)))
+        self.assertFalse(compare_performance(reference, with_more_extras).reliable)
+
     def test_chord_note_with_small_delay_keeps_its_pitch_and_actual_timing(self):
         reference = read_midi_notes(make_take((0, UPPER), (1, LOWER)))
         for delay, timing in ((-0.045, "early"), (0.045, "late")):

@@ -1,4 +1,5 @@
-import { PianoAudio } from "./audio.js?v=2";
+import { PianoAudio } from "./audio.js?v=11";
+import { meterAt, pulsesPerMeasure, scoreBeats, scoreDuration } from "./metronome.js?v=11";
 
 const $ = id => document.getElementById(id);
 const audio = new PianoAudio();
@@ -45,7 +46,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=10");
+    engine = new Worker("./engine.worker.js?v=11");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -277,6 +278,7 @@ function updateControls() {
     $("demo-button").textContent = playback?.mode === "demo" ? "Detener demo" : "Iniciar demo";
     $("demo-button").disabled = capturing || processing;
     $("preview-button").disabled = capturing || processing || !$("exercise").value;
+    $("preview-button").textContent = playback?.mode === "reference" ? "Detener escucha" : "Escuchar fragmento";
     $("start-button").disabled = capturing || processing || !$("exercise").value;
     $("listen-result").textContent = playing && playback.mode === "take" ? "Detener escucha" : "Escuchar toma";
 }
@@ -370,6 +372,7 @@ function showPractice(stage) {
 function stopPlayback() {
     if (!playback) return;
     const wasDemo = playback.mode === "demo";
+    if (playback.mode === "reference" && metronome?.preview) stopMetronome();
     clearTimeout(playback.timer);
     playback = null;
     audio.silence();
@@ -382,10 +385,12 @@ function stopPlayback() {
     updateControls();
 }
 
-function playSequence(sequence, mode) {
+function playSequence(sequence, mode, clickExercise = null) {
     stopPlayback();
-    const player = { mode, start: performance.now(), index: 0, timer: null };
+    const lead = clickExercise ? 0.02 : 0;
+    const player = { mode, start: performance.now() + lead * 1000, index: 0, timer: null };
     playback = player;
+    if (clickExercise) startScoreMetronome(clickExercise, audio.context.currentTime + lead, true);
     function advance() {
         if (playback !== player) return;
         const elapsed = performance.now() - player.start;
@@ -424,33 +429,65 @@ async function togglePlayback() {
 }
 
 function stopMetronome() {
-    if (metronome) clearInterval(metronome.timer);
+    if (metronome) {
+        clearInterval(metronome.timer);
+        for (const timer of metronome.visuals) clearTimeout(timer);
+        metronome.output.disconnect();
+    }
     metronome = null;
+    $("metronome-position").textContent = "";
+    $("preview-pulse").textContent = "";
     updateMetronomeText();
 }
 
 function updateMetronomeText() {
-    $("metronome-status").textContent = capture?.exercise ?
-        `Metrónomo · ${capture.exercise.tempo} BPM · ${metronome ? "activado" : "desactivado"}` : "";
+    const exercise = capture?.exercise;
+    const meter = exercise && (metronome?.playingMeter ?? meterAt(exerciseMeters(exercise), exercise.first));
+    const status = exercise ? `Metrónomo · ${meter.numerator}/${meter.denominator} · ` +
+        `${exercise.tempo} BPM · ${metronome ? "activado" : "desactivado"}` : "";
+    if ($("metronome-status").textContent !== status) $("metronome-status").textContent = status;
     $("metronome-button").textContent = metronome ? "Desactivar metrónomo" : "Activar metrónomo";
 }
 
-function startMetronome() {
-    if (!capture?.exercise || !audio.context) return;
+function exerciseMeters(exercise) {
+    return references.get(exercise.reference)?.meters;
+}
+
+function startScoreMetronome(exercise, origin, preview = false) {
     stopMetronome();
-    capture.exercise.metronome = true;
-    const clock = { next: audio.context.currentTime + 0.02, beat: 0, timer: null };
+    const beats = scoreBeats(exerciseMeters(exercise), exercise.first, exercise.tempo,
+        preview ? exercise.last : Infinity);
+    const output = audio.context.createGain();
+    output.connect(audio.output);
+    const clock = { next: beats.next(), timer: null, preview, output, visuals: new Set() };
     const tick = () => {
-        while (clock.next < audio.context.currentTime + 0.08) {
-            if (clock.next >= audio.context.currentTime) audio.click(clock.next, clock.beat % 4 === 0);
-            clock.beat += 1;
-            clock.next += 60 / capture.exercise.tempo;
+        const now = audio.context.currentTime;
+        while (!clock.next.done && origin + clock.next.value.seconds < now + 0.08) {
+            const beat = clock.next.value;
+            const at = origin + beat.seconds;
+            clock.next = beats.next();
+            if (at < now) continue;
+            audio.click(at, beat.pulse === 1, output);
+            const timer = setTimeout(() => {
+                clock.visuals.delete(timer);
+                clock.playingMeter = beat.meter;
+                const label = preview ? "preview-pulse" : "metronome-position";
+                $(label).textContent = `Compás ${beat.measure} · Pulso ${beat.pulse} de ${beat.count}`;
+                if (!preview) updateMetronomeText();
+            }, (at - now) * 1000);
+            clock.visuals.add(timer);
         }
     };
     metronome = clock;
     tick();
     clock.timer = setInterval(tick, 24);
     updateMetronomeText();
+}
+
+function startMetronome() {
+    if (!capture?.exercise || !audio.context) return;
+    capture.exercise.metronome = true;
+    startScoreMetronome(capture.exercise, capture.audioStart);
 }
 
 function startCapture(mode, exercise = null) {
@@ -463,7 +500,8 @@ function startCapture(mode, exercise = null) {
     if (playback && playback.mode !== "demo") stopPlayback();
     const events = [...pressed.values()].map(data => [0, data]);
     for (const channel of pedals) events.push([0, [0xb0 | channel, 64, 127]]);
-    capture = { mode, exercise, source, start: performance.now(), events };
+    capture = { mode, exercise, source, start: performance.now(), events,
+        audioStart: audio.context ? audio.context.currentTime + 0.02 : null };
     showNotice();
     if (exercise) {
         $("recording-context").textContent = exerciseCaption(exercise);
@@ -536,7 +574,7 @@ async function referenceBytes(id) {
 
 async function loadCatalog() {
     try {
-        const response = await fetch("./ejercicios.json");
+        const response = await fetch("./ejercicios.json?v=11");
         if (!response.ok) throw new Error();
         const items = await response.json();
         for (const item of items) references.set(item.id, item);
@@ -554,6 +592,7 @@ async function loadCatalog() {
 }
 
 function applyReference() {
+    if (playback?.mode === "reference") stopPlayback();
     const reference = references.get($("exercise").value);
     if (reference) {
         for (const control of [$("first"), $("last")]) {
@@ -565,7 +604,19 @@ function applyReference() {
         $("tempo").value = Number(reference.bpm.toFixed(1));
     }
     showNotice();
+    updateMeterPreview();
     updateControls();
+}
+
+function updateMeterPreview() {
+    const item = references.get($("exercise").value);
+    if (!item) {
+        $("prepare-meter").textContent = "";
+        return;
+    }
+    const meter = meterAt(item.meters, $("first").valueAsNumber || item.first);
+    $("prepare-meter").textContent = `Inicio en ${meter.numerator}/${meter.denominator} · ` +
+        `${pulsesPerMeasure(meter)} pulsos por compás.`;
 }
 
 function exerciseSettings() {
@@ -812,6 +863,7 @@ bind("import-file", "change", async event => {
     }
 });
 bind("exercise", "change", applyReference);
+bind("first", "input", updateMeterPreview);
 bind("reference-button", "click", () => $("reference-file").click());
 bind("reference-file", "change", async event => {
     const file = checkedFile(event);
@@ -830,13 +882,23 @@ bind("reference-file", "change", async event => {
     }
 });
 bind("preview-button", "click", async () => {
+    if (playback?.mode === "reference") {
+        stopPlayback();
+        return;
+    }
     const exercise = exerciseSettings();
     await audio.activate();
     $("preview-button").disabled = true;
     try {
         const reference = await referenceBytes(exercise.reference);
         const fragment = await analyze("fragment", exercise, { reference });
-        playSequence(fragment, "reference");
+        if ($("prepare").hidden || $("exercise").value !== exercise.reference) return;
+        const withClicks = $("prepare-click").checked;
+        if (withClicks) {
+            const seconds = scoreDuration(exerciseMeters(exercise), exercise.first, exercise.last, exercise.tempo);
+            fragment.duration = Math.max(fragment.duration, seconds * 1000);
+        }
+        playSequence(fragment, "reference", withClicks ? exercise : null);
         showNotice();
     } finally {
         updateControls();

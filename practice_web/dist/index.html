@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Gemelo digital de piano y práctica guiada con MIDI.">
   <title>PracticeMate · Gemelo digital de piano</title>
-  <link rel="stylesheet" href="./styles.css?v=7">
-  <script type="module" src="./app.js?v=10"></script>
+  <link rel="stylesheet" href="./styles.css?v=11">
+  <script type="module" src="./app.js?v=11"></script>
 </head>
 <body>
   <header class="top">
@@ -91,7 +91,11 @@
             <label for="tempo">Tempo objetivo</label>
             <div class="inline-field"><input id="tempo" type="number" min="1" max="600" step="0.1" value="80"><span>BPM</span></div>
             <label for="prepare-click">Metrónomo</label>
-            <label class="choice"><input id="prepare-click" type="checkbox"> Activar al grabar</label>
+            <div>
+              <label class="choice"><input id="prepare-click" type="checkbox"> Al escuchar y al grabar</label>
+              <p id="prepare-meter" class="meter-detail"></p>
+              <p id="preview-pulse" class="meter-detail"></p>
+            </div>
           </div>
           <div class="actions form-actions">
             <button type="button" class="quiet" id="new-history">Nueva sesión de práctica</button>
@@ -105,7 +109,10 @@
         <p id="recording-context" class="context"></p>
         <div class="card piano-card">
           <div class="piano-heading">
-            <p id="metronome-status" role="status"></p>
+            <div>
+              <p id="metronome-status" role="status"></p>
+              <p id="metronome-position" class="meter-detail"></p>
+            </div>
             <button type="button" id="metronome-button">Activar metrónomo</button>
           </div>
           <div class="keyboard" id="practice-keys" aria-label="Teclas durante la toma"></div>

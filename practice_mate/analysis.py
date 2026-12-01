@@ -15,6 +15,8 @@ from piano_twin.midi_notes import MidiNote, MidiNotes, MusicalPosition
 CHORD_WINDOW_SECONDS = 0.035
 CHORD_NOTE_SPREAD_SECONDS = 0.080
 MIN_MATCH_FRACTION = 0.70
+MIN_PARTIAL_TAKE_FRACTION = 0.40
+MIN_PARTIAL_MATCHED_NOTES = 12
 MIN_PARTIAL_SPAN = 0.60
 MIN_DIAGNOSTIC_PART_FRACTION = 0.65
 MIN_DIAGNOSTIC_TAKE_FRACTION = 0.45
@@ -262,7 +264,9 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
         return best, diagnostic
     is_polyphonic = len(channels) > 1 or any(len(onset.notes) > 1 for onset, _ in aligned)
     pitch_count = len({note.pitch for _, note in matches.values()})
-    if is_polyphonic and len(matches) >= MIN_MATCH_FRACTION * recorded_count and len(aligned) >= 3 and pitch_count >= 3:
+    fraction = (MIN_PARTIAL_TAKE_FRACTION if len(matches) >= MIN_PARTIAL_MATCHED_NOTES and len(aligned) >= 4
+                else MIN_MATCH_FRACTION)
+    if is_polyphonic and len(matches) >= fraction * recorded_count and len(aligned) >= 3 and pitch_count >= 3:
         first, last = _matched_tick_range(aligned)
         span = expected[-1][1].tick - expected[0][1].tick
         if last - first >= MIN_PARTIAL_SPAN * span:

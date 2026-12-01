@@ -85,6 +85,8 @@ select { appearance: none; padding-right: 2.15rem; max-width: 100%; background-i
 .choice input { width: 1.12rem; height: 1.12rem; accent-color: var(--accent); }
 .form-actions { margin-top: 1.4rem; justify-content: flex-end; }
 #new-history { margin-right: auto; }
+.meter-detail { color: var(--muted); font-variant-numeric: tabular-nums; margin-top: .3rem; }
+.meter-detail:empty { display: none; }
 
 .keyboard { --key-height: clamp(6.7rem, 17vw, 12rem); height: var(--key-height); position: relative; display: flex; isolation: isolate; overflow: hidden; border-radius: .3rem; background: #10232b; touch-action: none; }
 .keyboard .key { padding: 0; border-radius: 0 0 .2rem .2rem; font-size: .85rem; user-select: none; touch-action: none; }

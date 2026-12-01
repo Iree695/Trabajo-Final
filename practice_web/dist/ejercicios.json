@@ -23,6 +23,14 @@
       14,
       15,
       16
+    ],
+    "meters": [
+      {
+        "measure": 1,
+        "quarter": 0.0,
+        "numerator": 3,
+        "denominator": 4
+      }
     ]
   },
   {
@@ -71,6 +79,14 @@
       36,
       37,
       38
+    ],
+    "meters": [
+      {
+        "measure": 1,
+        "quarter": 0.0,
+        "numerator": 3,
+        "denominator": 4
+      }
     ]
   },
   {
@@ -129,6 +145,14 @@
       46,
       47,
       48
+    ],
+    "meters": [
+      {
+        "measure": 1,
+        "quarter": 0.0,
+        "numerator": 2,
+        "denominator": 4
+      }
     ]
   },
   {
@@ -163,6 +187,14 @@
       22,
       23,
       24
+    ],
+    "meters": [
+      {
+        "measure": 1,
+        "quarter": 0.0,
+        "numerator": 3,
+        "denominator": 4
+      }
     ]
   },
   {
@@ -189,6 +221,14 @@
       14,
       15,
       16
+    ],
+    "meters": [
+      {
+        "measure": 1,
+        "quarter": 0.0,
+        "numerator": 4,
+        "denominator": 4
+      }
     ]
   }
 ]

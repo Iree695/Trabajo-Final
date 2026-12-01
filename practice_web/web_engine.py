@@ -51,7 +51,11 @@ def _timeline(midi):
 def reference_details(path):
     _, score = load_reference_midi(path)
     measures = sorted({score.position(note.tick).measure for note in score.notes})
-    return {"first": measures[0], "last": measures[-1], "bpm": score.initial_bpm, "measures": measures}
+    meters = [{"measure": meter.measure, "quarter": meter.tick / score.ticks_per_beat,
+               "numerator": meter.numerator, "denominator": meter.denominator}
+              for meter in score.meters]
+    return {"first": measures[0], "last": measures[-1], "bpm": score.initial_bpm,
+            "measures": measures, "meters": meters}
 
 
 def run_request(raw, *, workdir=None, history_dir=None):

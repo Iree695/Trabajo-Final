@@ -79,14 +79,14 @@ export class PianoAudio {
         this.pedal.clear();
     }
 
-    click(at, accent = false) {
+    click(at, accent = false, output = this.output) {
         if (!this.context || this.context.state !== "running") return;
         const oscillator = this.context.createOscillator();
         const gain = this.context.createGain();
         oscillator.frequency.value = accent ? 1320 : 930;
-        gain.gain.setValueAtTime(0.13, at);
+        gain.gain.setValueAtTime(accent ? 0.16 : 0.11, at);
         gain.gain.exponentialRampToValueAtTime(0.001, at + 0.042);
-        oscillator.connect(gain).connect(this.output);
+        oscillator.connect(gain).connect(output);
         oscillator.start(at);
         oscillator.stop(at + 0.045);
     }
