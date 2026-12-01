@@ -48,12 +48,14 @@ def _timeline(midi):
     return {"events": events, "duration": round(elapsed * 1000, 3)}
 
 
-def run_request(raw):
+def run_request(raw, *, workdir=None, history_dir=None):
+    workdir = WORKDIR if workdir is None else workdir
+    history_dir = workdir / "history" if history_dir is None else history_dir
     request = json.loads(raw)
     action = request["action"]
     match action:
         case "reference":
-            _, score = load_reference_midi(WORKDIR / "reference.mid")
+            _, score = load_reference_midi(workdir / "reference.mid")
             response = {
                 "first": score.position(score.notes[0].tick).measure,
                 "last": score.position(score.notes[-1].tick).measure,
@@ -61,26 +63,26 @@ def run_request(raw):
                 "measures": sorted({score.position(note.tick).measure for note in score.notes}),
             }
         case "fragment":
-            _, score = load_reference_midi(WORKDIR / "reference.mid")
+            _, score = load_reference_midi(workdir / "reference.mid")
             midi = reference_fragment(score, request["first"], request["last"], request["tempo"])
             response = _timeline(midi)
             if not response["events"]:
                 raise ValueError("El fragmento no contiene notas para escuchar.")
         case "import":
-            response = _timeline(mido.MidiFile(WORKDIR / "import.mid"))
+            response = _timeline(mido.MidiFile(workdir / "import.mid"))
             if not response["events"]:
                 raise ValueError("El archivo MIDI no contiene eventos para reproducir.")
         case "capture":
             take = _assemble_take(request["events"], request["duration"])
             if take is not None:
-                take.save(WORKDIR / "export.mid")
+                take.save(workdir / "export.mid")
             response = {"hasMIDI": take is not None}
             if request.get("exercise") is not None:
                 scope = request["history"]
                 if not re.fullmatch(r"[a-z0-9-]{1,60}", scope):
                     raise ValueError("Identificador de historial inválido.")
-                reference, _ = load_reference_midi(WORKDIR / "reference.mid")
-                trainer = PracticeTrainer(WORKDIR / "history" / f"{scope}.sqlite3")
+                reference, _ = load_reference_midi(workdir / "reference.mid")
+                trainer = PracticeTrainer(history_dir / f"{scope}.sqlite3")
                 capture_id = trainer.archive_capture(take, request["source"], request["interrupted"])
                 exercise = request["exercise"]
                 result = trainer.evaluate(

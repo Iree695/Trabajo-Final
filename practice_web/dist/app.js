@@ -2,7 +2,6 @@ import { PianoAudio } from "./audio.js";
 
 const $ = id => document.getElementById(id);
 const audio = new PianoAudio();
-const engine = new Worker("./engine.worker.js");
 const pending = new Map();
 const references = new Map();
 const noteNames = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"];
@@ -14,6 +13,8 @@ const pedals = new Set();
 const keyboardElements = new Map();
 
 let requestID = 0;
+let engine;
+let localAPI;
 let midiAccess;
 let midiPort;
 let wantsMIDI = false;
@@ -42,20 +43,61 @@ function loadHistory() {
     }
 }
 
-engine.onmessage = ({ data: { id, result, error } }) => {
-    const request = pending.get(id);
-    if (!request) return;
-    pending.delete(id);
-    if (error) request.reject(new Error(error));
-    else request.resolve(result);
-};
+function getWorker() {
+    if (engine) return engine;
+    engine = new Worker("./engine.worker.js");
+    engine.onmessage = ({ data: { id, result, error } }) => {
+        const request = pending.get(id);
+        if (!request) return;
+        pending.delete(id);
+        if (error) request.reject(new Error(error));
+        else request.resolve(result);
+    };
+    engine.onerror = () => {
+        for (const request of pending.values()) request.reject(new Error("No se pudo iniciar el análisis MIDI."));
+        pending.clear();
+        engine.terminate();
+        engine = undefined;
+    };
+    return engine;
+}
 
-engine.onerror = () => {
-    for (const request of pending.values()) request.reject(new Error("No se pudo iniciar el análisis MIDI."));
-    pending.clear();
-};
+function detectLocalAPI() {
+    if (!["localhost", "127.0.0.1"].includes(location.hostname)) return false;
+    localAPI ??= fetch("./api/health", { signal: AbortSignal.timeout(2000) })
+        .then(response => response.ok ? response.json() : null)
+        .then(status => status?.engine === "python-local")
+        .catch(() => false);
+    return localAPI;
+}
 
-function analyze(action, settings = {}, files = {}) {
+function encodeBytes(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 32768) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+    }
+    return btoa(binary);
+}
+
+async function analyzeLocally(action, settings, files) {
+    const payload = { action, settings };
+    for (const [field, bytes] of Object.entries(files)) payload[field] = encodeBytes(bytes);
+    const response = await fetch("./api/midi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(45000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "La API local no pudo analizar el MIDI.");
+    if (result.midi) result.midi = Uint8Array.from(atob(result.midi), char => char.charCodeAt(0));
+    return result;
+}
+
+async function analyze(action, settings = {}, files = {}) {
+    if (await detectLocalAPI()) return analyzeLocally(action, settings, files);
+    const worker = getWorker();
     return new Promise((resolve, reject) => {
         const id = ++requestID;
         const timeout = setTimeout(() => {
@@ -66,7 +108,7 @@ function analyze(action, settings = {}, files = {}) {
             resolve: result => { clearTimeout(timeout); resolve(result); },
             reject: error => { clearTimeout(timeout); reject(error); },
         });
-        engine.postMessage({ id, action, settings, ...files });
+        worker.postMessage({ id, action, settings, ...files });
     });
 }
 
