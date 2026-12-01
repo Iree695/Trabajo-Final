@@ -1,4 +1,7 @@
+import json
+import sqlite3
 import unittest
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -52,6 +55,24 @@ class PartialPracticeTests(unittest.TestCase):
             self.assertEqual(both.current.analysis.matched_notes, 16)
             self.assertFalse(both.current.analysis.partial_scope)
             self.assertIsNone(both.previous)
+
+    def test_compares_with_an_attempt_saved_with_extra_presentation_details(self):
+        reference = make_take((0, UPPER))
+        take = make_take((0, UPPER), (0, (None, 64)))
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "history.sqlite3"
+            trainer = PracticeTrainer(path)
+            original = trainer.evaluate(reference, take).current
+
+            with closing(sqlite3.connect(path)) as db, db:
+                attempt_id, payload = db.execute("SELECT id, analysis FROM attempts").fetchone()
+                analysis = json.loads(payload)
+                analysis["issues"][0]["context"] = {"together": [65], "after": [67]}
+                db.execute("UPDATE attempts SET analysis = ? WHERE id = ?", (json.dumps(analysis), attempt_id))
+
+            repeated = trainer.evaluate(reference, take)
+            self.assertEqual(repeated.previous, original)
+            self.assertEqual(repeated.corrections[0].instructions, ("Evita tocar Mi de más.",))
 
     def test_single_channel_polyphony_accepts_a_recognizable_part(self):
         reference = read_midi_notes(make_take((0, UPPER), (0, LOWER)))
@@ -185,29 +206,3 @@ class PartialPracticeTests(unittest.TestCase):
             CorrectionGroup(1, 4, ("Toca Fa un poco después.",)),
             CorrectionGroup(2, None, ("Toca Fa un poco antes.",)),
         ])
-
-    def test_explains_the_extra_note_while_preserving_the_comparison(self):
-        notes = (62, 65, 64, 67, 65, 62, 60, 62)
-        reference = make_take((0, notes))
-        take = make_take((0, notes), (0, (None, 64)))
-        with TemporaryDirectory() as folder:
-            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
-            first = trainer.evaluate(reference, take)
-            issue, = first.current.analysis.issues
-            self.assertEqual(issue.kind, "extra")
-            self.assertEqual(issue.context.together, (65,))
-            self.assertEqual(issue.context.after, (64,))
-            self.assertEqual(first.corrections, ())
-            group, = first.reference_corrections
-            text, = group.instructions
-            self.assertIn("Tocaste Mi junto a Fa.", text)
-            self.assertIn("primero Fa y después Mi", text)
-
-            repeated = trainer.evaluate(reference, take)
-            self.assertEqual(repeated.previous, first.current)
-            self.assertEqual(repeated.corrections[0].instructions, ("Evita tocar Mi de más.",))
-            self.assertEqual(repeated.reference_corrections, first.reference_corrections)
-
-            changed = trainer.evaluate(reference, take, target_bpm=105)
-            self.assertIsNotNone(changed.current)
-            self.assertIsNone(changed.previous)

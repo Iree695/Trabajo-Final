@@ -23,21 +23,12 @@ MAX_ALIGNMENT_CELLS = 2_000_000
 
 
 @dataclass(frozen=True, slots=True)
-class ExtraNoteContext:
-    before: tuple[int, ...] = ()
-    together: tuple[int, ...] = ()
-    after: tuple[int, ...] = ()
-    anchor: MusicalPosition | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class NoteIssue:
     kind: Literal["missing", "extra", "early", "late"]
     position: MusicalPosition
     pitch: int
     reference_index: int | None
     deviation_ms: float | None = None
-    context: ExtraNoteContext | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,30 +392,9 @@ def _note_issues(
             issues.append(NoteIssue(kind, position, note.pitch, index, deviation))
 
     matched_inputs = {index for index, _ in matches.values()}
-    if len(matched_inputs) == len(recorded.notes):
-        return tuple(sorted(issues, key=lambda issue: (issue.position.measure, issue.position.beat)))
-
-    entries = {tick: tuple(dict.fromkeys(note.pitch for _, note in notes))
-               for tick, notes in groupby(expected, key=lambda item: item[1].tick)}
-    entry_ticks = list(entries)
-    anchors = sorted((played.start_seconds, reference.notes[index].tick)
-                     for index, (_, played) in matches.items())
     for index, note in enumerate(recorded.notes):
         if index not in matched_inputs:
             estimated_tick = round(start_tick + (note.start_seconds - offset) / seconds_per_tick)
             tick = max(ceil(start_tick), min(estimated_tick, ceil(end_tick) - 1))
-            nearby_start = bisect_left(anchors, note.start_seconds - CHORD_WINDOW_SECONDS, key=lambda item: item[0])
-            nearby_end = bisect_right(anchors, note.start_seconds + CHORD_WINDOW_SECONDS, key=lambda item: item[0])
-            nearby_ticks = {anchor_tick for _, anchor_tick in anchors[nearby_start:nearby_end]}
-            anchor_tick = next(iter(nearby_ticks)) if len(nearby_ticks) == 1 else None
-            entry_tick = tick if anchor_tick is None else anchor_tick
-            following = bisect_right(entry_ticks, entry_tick)
-            previous = following if anchor_tick is None else following - 1
-            context = ExtraNoteContext(
-                before=entries[entry_ticks[previous - 1]] if previous else (),
-                together=entries[anchor_tick] if anchor_tick is not None else (),
-                after=entries[entry_ticks[following]] if following < len(entry_ticks) else (),
-                anchor=reference.position(anchor_tick) if anchor_tick is not None else None,
-            )
-            issues.append(NoteIssue("extra", reference.position(tick), note.pitch, None, context=context))
+            issues.append(NoteIssue("extra", reference.position(tick), note.pitch, None))
     return tuple(sorted(issues, key=lambda issue: (issue.position.measure, issue.position.beat)))

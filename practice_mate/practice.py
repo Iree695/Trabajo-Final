@@ -16,7 +16,7 @@ import mido
 from piano_twin.midi import note_name
 from piano_twin.midi_notes import MidiNotes, MusicalPosition, read_midi_notes
 
-from .analysis import AnalysisResult, ExtraNoteContext, MeasureTempo, NoteIssue, compare_performance
+from .analysis import AnalysisResult, MeasureTempo, NoteIssue, compare_performance
 from .feedback_text import CorrectionGroup, correction_groups, is_close_substitution, simple_note
 
 
@@ -58,7 +58,6 @@ class PracticeFeedback:
     suggested_last_measure: int | None = None
     evaluated_last_measure: int | None = None
     corrections: tuple[CorrectionGroup, ...] = ()
-    reference_corrections: tuple[CorrectionGroup, ...] = ()
 
 
 class PracticeTrainer:
@@ -152,11 +151,10 @@ class PracticeTrainer:
         )
         previous = self._record_attempt(signature, current, capture_id)
         changes = _compare_issues(previous.analysis.issues, analysis.issues) if previous else ()
-        corrections = tuple(correction_groups(analysis.issues, changes, meters=score.meters)) if previous else ()
-        reference_corrections = tuple(correction_groups(analysis.issues, meters=score.meters, with_reference=True))
+        corrections = tuple(correction_groups(analysis.issues, changes if previous else None, meters=score.meters))
         return PracticeFeedback(current, previous, changes, _recommend(analysis, first_measure),
                                 details=details, evaluated_last_measure=evaluated_last_measure,
-                                corrections=corrections, reference_corrections=reference_corrections)
+                                corrections=corrections)
 
     def _record_attempt(
         self, signature: str, current: PracticeAttempt, capture_id: int | None
@@ -194,13 +192,9 @@ class PracticeTrainer:
         raw = json.loads(payload)
         issues = []
         for issue in raw.pop("issues"):
+            issue.pop("context", None)  # Detalle de presentación guardado por versiones anteriores.
             position = MusicalPosition(**issue.pop("position"))
-            context = issue.pop("context", None)
-            if context is not None:
-                anchor = context.pop("anchor", None)
-                context = ExtraNoteContext(**{key: tuple(value) for key, value in context.items()},
-                                           anchor=MusicalPosition(**anchor) if anchor is not None else None)
-            issues.append(NoteIssue(position=position, context=context, **issue))
+            issues.append(NoteIssue(position=position, **issue))
         tempos = tuple(MeasureTempo(**tempo) for tempo in raw.pop("tempos"))
         partial_scope = tuple(raw.pop("partial_scope", ()))
         return PracticeAttempt(
@@ -354,8 +348,6 @@ def _recommend(result: AnalysisResult, first_measure: int) -> Recommendation | N
     if not counts:
         return None
     measure, _ = counts.most_common(1)[0]
-    corrections = next(correction_groups(
-        (issue for issue in result.issues if issue.position.measure == measure), with_reference=True,
-    ))
+    corrections = next(correction_groups(issue for issue in result.issues if issue.position.measure == measure))
     return Recommendation(measure, measure, goal, False,
                           f"Vuelve a tocar el compás {measure}. {corrections.instructions[0]}")

@@ -120,18 +120,6 @@ def format_exercise_feedback(feedback: PracticeFeedback, settings: ExerciseSetti
     return "\n\n".join([header, *("\n".join([title, *rows]) for title, rows in sections)])
 
 
-def _correction_lines(groups):
-    lines = []
-    last_measure = None
-    for group in groups:
-        if group.measure != last_measure:
-            lines.append(f"Compás {group.measure}")
-            last_measure = group.measure
-        prefix = f"Pulso {group.beat}. " if group.beat is not None else ""
-        lines.append(prefix + " ".join(group.instructions))
-    return lines or ["Esta parte te salió bien."]
-
-
 def exercise_feedback_sections(feedback: PracticeFeedback, settings: ExerciseSettings):
     header = (f"Compases {settings.first_measure}–{settings.last_measure} "
               f"· Objetivo {settings.tempo_bpm:g} BPM")
@@ -160,10 +148,17 @@ def exercise_feedback_sections(feedback: PracticeFeedback, settings: ExerciseSet
         comparison.append("Primer intento comparable. Se muestran los resultados frente a la referencia.")
         comparison.append(f"Notas emparejadas: {current.matched_notes}/{current.reference_notes}.")
 
-    sections = [("Comparación de intentos", comparison)]
-    if previous:
-        sections.append(("Qué cambió", _correction_lines(feedback.corrections)))
-    sections.append(("Qué corregir según la partitura", _correction_lines(feedback.reference_corrections)))
+    changes_title = "Qué cambió" if previous else "Qué corregir"
+    differences = []
+    last_measure = None
+    for group in feedback.corrections:
+        if group.measure != last_measure:
+            differences.append(f"Compás {group.measure}")
+            last_measure = group.measure
+        prefix = f"Pulso {group.beat}. " if group.beat is not None else ""
+        differences.append(prefix + " ".join(group.instructions))
+    if not differences:
+        differences.append("Esta parte te salió bien.")
 
     tempos = []
     if current.tempos:
@@ -180,7 +175,9 @@ def exercise_feedback_sections(feedback: PracticeFeedback, settings: ExerciseSet
                           f"a {advice.tempo_bpm:g} BPM, {click}.")
     else:
         recommendation = "El intento no presenta incidencias dentro de la tolerancia del ejercicio."
-    return header, [*sections,
+    return header, [
+        ("Comparación de intentos", comparison),
+        (changes_title, differences),
         ("Tempo por compás", tempos),
         ("Qué practicar", [recommendation]),
     ]
