@@ -45,7 +45,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=4");
+    engine = new Worker("./engine.worker.js?v=5");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -627,7 +627,21 @@ function renderFeedback(feedback) {
     if (!hasResult) {
         parent.replaceChildren(element("p", feedback?.notice || "La toma no se pudo analizar.", "result-error"));
         if (feedback?.details?.length) {
-            parent.append(listSection("Qué revisar", feedback.details));
+            const details = listSection("Qué revisar", feedback.details);
+            const end = feedback.suggested_last_measure;
+            if (end) {
+                const button = element("button", `Usar compases ${$("first").value}–${end}`, "quiet");
+                button.type = "button";
+                button.addEventListener("click", () => {
+                    backToPreparation();
+                    $("last").value = end;
+                    $("start-button").focus();
+                });
+                const actions = element("div", "", "actions section-actions");
+                actions.append(button);
+                details.append(actions);
+            }
+            parent.append(details);
         }
         return;
     }

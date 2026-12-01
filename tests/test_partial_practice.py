@@ -84,3 +84,22 @@ class PartialPracticeTests(unittest.TestCase):
             corrected = trainer.evaluate(reference, make_take((0, melody)))
             self.assertIsNotNone(corrected.current)
             self.assertIsNone(corrected.previous)
+
+    def test_suggests_later_end_for_a_take_that_matches_more_compases(self):
+        longer = (*UPPER, 64, 67, 69, 71, 72, 71, 69, 67)
+        reference = make_take((0, longer), (1, LOWER * 2))
+        take = make_take((0, longer))
+
+        with TemporaryDirectory() as folder:
+            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
+            feedback = trainer.evaluate(reference, take, last_measure=2)
+            self.assertIsNone(feedback.current)
+            self.assertEqual(feedback.suggested_last_measure, 4)
+            self.assertIn("16 de las 16", feedback.details[0])
+
+            accepted = trainer.evaluate(reference, take, last_measure=4)
+            self.assertIsNotNone(accepted.current)
+            self.assertIsNone(accepted.previous)
+
+            unrelated = trainer.evaluate(reference, make_take((0, (90,) * 16)), last_measure=2)
+            self.assertIsNone(unrelated.suggested_last_measure)

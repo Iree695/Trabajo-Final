@@ -54,6 +54,7 @@ class PracticeFeedback:
     recommendation: Recommendation | None = None
     notice: str | None = None
     details: tuple[str, ...] = ()
+    suggested_last_measure: int | None = None
 
 
 class PracticeTrainer:
@@ -114,12 +115,19 @@ class PracticeTrainer:
         score = read_midi_notes(reference)
         if last_measure is None and score.notes:
             last_measure = score.position(score.notes[-1].tick).measure
-        analysis = compare_performance(
-            score, read_midi_notes(take),
-            first_measure=first_measure, last_measure=last_measure, target_bpm=target_bpm,
-            tolerance_ms=tolerance_ms, start_offset_seconds=start_offset_seconds,
-        )
+        recorded = read_midi_notes(take)
+        alignment_settings = dict(first_measure=first_measure, target_bpm=target_bpm,
+                                  tolerance_ms=tolerance_ms, start_offset_seconds=start_offset_seconds)
+        analysis = compare_performance(score, recorded, last_measure=last_measure, **alignment_settings)
         if not analysis.reliable:
+            if suggestion := _suggest_later_end(score, recorded, last_measure, analysis, alignment_settings):
+                end, matched = suggestion
+                return PracticeFeedback(
+                    notice="La toma encaja mejor con un fragmento más largo.",
+                    details=(f"En los compases {first_measure}–{end} coinciden {matched} "
+                             f"de las {analysis.recorded_notes} notas que tocaste.",),
+                    suggested_last_measure=end,
+                )
             return PracticeFeedback(notice=analysis.unreliable_reason, details=_diagnostic_details(analysis))
 
         signature = _exercise_key(
@@ -176,6 +184,24 @@ class PracticeTrainer:
             AnalysisResult(issues=tuple(issues), tempos=tempos, partial_scope=partial_scope, **raw),
             recorded_at, bool(metronome),
         )
+
+
+def _suggest_later_end(score, recorded, last_measure, result, settings):
+    if result.matched_notes < 3 or result.recorded_notes - result.matched_notes < 2:
+        return None
+    score_end = score.position(score.notes[-1].tick).measure
+    best = None
+    best_count = result.matched_notes + 1
+    for end in range(last_measure + 1, min(last_measure + 2, score_end) + 1):
+        try:
+            candidate = compare_performance(score, recorded, last_measure=end, **settings)
+        except ValueError:
+            # El siguiente compás podría exceder el límite de tamaño del análisis.
+            break
+        if candidate.reliable and candidate.matched_notes > best_count:
+            best = (end, candidate.matched_notes)
+            best_count = candidate.matched_notes
+    return best
 
 
 def _diagnostic_details(result: AnalysisResult) -> tuple[str, ...]:
