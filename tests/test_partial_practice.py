@@ -34,6 +34,41 @@ def make_take(*parts):
 
 
 class PartialPracticeTests(unittest.TestCase):
+    def test_known_start_identifies_which_repeated_note_was_omitted(self):
+        melody = (60, 60, 62, 64, 65, 67, 69, 71)
+        reference = read_midi_notes(make_take((0, melody)))
+        take = read_midi_notes(make_take((0, (None, *melody[1:]))))
+
+        result = compare_performance(reference, take, start_offset_seconds=0)
+        self.assertTrue(result.reliable)
+        self.assertEqual([(issue.kind, issue.pitch, issue.position.beat) for issue in result.issues],
+                         [("missing", 60, 1)])
+
+    def test_wrong_pitch_and_omission_get_different_corrections(self):
+        reference = make_take((0, (60, 62, 64, 65, 69, 71, 72, 74)))
+        # Falta el Re del segundo pulso y en el cuarto se toca Sol en vez de Fa.
+        take = make_take((0, (60, None, 64, 67, 69, 71, 72, 74)))
+        with TemporaryDirectory() as folder:
+            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
+            result = trainer.evaluate(reference, take, start_offset_seconds=0)
+
+        self.assertEqual(result.corrections, (
+            CorrectionGroup(1, 2, ("Faltó Re de la octava 4. Toca esa nota.",)),
+            CorrectionGroup(1, 4, ("Cambia Sol por Fa.",)),
+        ))
+
+    def test_wrong_octave_and_ambiguous_chord_have_specific_corrections(self):
+        position = MusicalPosition(1, 1)
+        expected = NoteIssue("missing", position, 60, 0)
+        octave = NoteIssue("extra", position, 72, None)
+        self.assertEqual(list(correction_groups((expected, octave)))[0].instructions,
+                         ("Cambia Do de la octava 5 por Do de la octava 4.",))
+
+        another_extra = NoteIssue("extra", position, 67, None)
+        self.assertEqual(list(correction_groups((expected, octave, another_extra)))[0].instructions,
+                         ("Faltó Do de la octava 4. Toca esa nota.",
+                          "Evita tocar Do de más.", "Evita tocar Sol de más."))
+
     def test_one_part_reports_its_omission_and_tracks_its_correction(self):
         reference = make_take((0, UPPER), (1, LOWER))
         with TemporaryDirectory() as folder:

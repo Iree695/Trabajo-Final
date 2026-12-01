@@ -80,7 +80,7 @@ def _performance_onsets(notes: tuple[MidiNote, ...]) -> list[_Onset]:
     ]
 
 
-def _align(reference: list[_Onset], recorded: list[_Onset]) -> list[tuple[_Onset, _Onset]]:
+def _align(reference: list[_Onset], recorded: list[_Onset], *, start_offset_seconds=None) -> list[tuple[_Onset, _Onset]]:
     """Maximiza coincidencias en orden y usa el tiempo para resolver empates."""
     columns = len(recorded) + 1
     if (len(reference) + 1) * columns > MAX_ALIGNMENT_CELLS:
@@ -88,7 +88,7 @@ def _align(reference: list[_Onset], recorded: list[_Onset]) -> list[tuple[_Onset
 
     directions = bytearray((len(reference) + 1) * columns)
     previous = [(0, 0.0)] * columns
-    initial_offset = recorded[0].time - reference[0].time
+    initial_offset = (recorded[0].time - reference[0].time if start_offset_seconds is None else start_offset_seconds)
     for row, expected in enumerate(reference, 1):
         current = [(0, 0.0)]
         for column, actual in enumerate(recorded, 1):
@@ -234,7 +234,7 @@ def _combine_supported_parts(candidates):
 
 
 def _recognize_part(expected, actual, aligned, matches, recorded_count, start_tick, seconds_per_tick,
-                    *, infer_from_matches):
+                    *, infer_from_matches, start_offset_seconds):
     channels = defaultdict(list)
     for index, note in expected:
         channels[note.channel].append((index, note))
@@ -248,14 +248,16 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
         for part in channels.values():
             if len(part) < 3:
                 continue
-            part_alignment = _align(_reference_onsets(part, start_tick, seconds_per_tick), actual)
+            part_alignment = _align(_reference_onsets(part, start_tick, seconds_per_tick), actual,
+                                    start_offset_seconds=start_offset_seconds)
             part_matches = _matched_notes(part_alignment, actual)
             if _partial_evidence(part_alignment, part_matches):
                 candidates.append((part, part_alignment, part_matches))
 
     combined = _combine_supported_parts(candidates)
     if combined and len(combined) < len(expected):
-        combined_alignment = _align(_reference_onsets(combined, start_tick, seconds_per_tick), actual)
+        combined_alignment = _align(_reference_onsets(combined, start_tick, seconds_per_tick), actual,
+                                    start_offset_seconds=start_offset_seconds)
         candidates.append((combined, combined_alignment, _matched_notes(combined_alignment, actual)))
 
     for candidate in candidates:
@@ -341,7 +343,8 @@ def compare_performance(
 
     seconds_per_tick = 60 / (bpm * reference.ticks_per_beat)
     actual = _performance_onsets(recorded.notes)
-    aligned = _align(_reference_onsets(expected_notes, start_tick, seconds_per_tick), actual)
+    aligned = _align(_reference_onsets(expected_notes, start_tick, seconds_per_tick), actual,
+                     start_offset_seconds=start_offset_seconds)
     matches = _matched_notes(aligned, actual)
     partial_scope = ()
     notice = None
@@ -349,7 +352,7 @@ def compare_performance(
     if len(matches) < len(expected_notes) or not reliable:
         part, diagnostic = _recognize_part(
             expected_notes, actual, aligned, matches, len(recorded.notes), start_tick, seconds_per_tick,
-            infer_from_matches=not reliable,
+            infer_from_matches=not reliable, start_offset_seconds=start_offset_seconds,
         )
         if part is not None and (not reliable or len(part[2]) >= len(matches)):
             expected_notes, aligned, matches = part

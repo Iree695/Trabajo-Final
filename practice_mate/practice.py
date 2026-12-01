@@ -17,7 +17,7 @@ from piano_twin.midi import note_name
 from piano_twin.midi_notes import MidiNotes, MusicalPosition, read_midi_notes
 
 from .analysis import AnalysisResult, MeasureTempo, NoteIssue, compare_performance
-from .feedback_text import CorrectionGroup, correction_groups, is_close_substitution, simple_note
+from .feedback_text import CorrectionGroup, correction_groups, note_substitutions, simple_note, substitution_names
 
 
 MIN_TIMING_CHANGE_MS = 20
@@ -228,13 +228,13 @@ def _diagnostic_details(result: AnalysisResult) -> tuple[str, ...]:
 
     summary = (f"Coincidieron {result.matched_notes} de las {result.reference_notes} notas "
                "de la parte más parecida de la referencia.")
-    extras = [issue for issue in result.issues if issue.kind == "extra"]
+    pairs = note_substitutions([(issue, "") for issue in result.issues])
+    if pairs:
+        expected_index, played_index = next(iter(pairs.items()))
+        expected = result.issues[expected_index]
+        wanted, played = substitution_names(expected, result.issues[played_index])
+        return (summary, f"En el compás {expected.position.measure}, prueba a cambiar {played} por {wanted}.")
     missing = [issue for issue in result.issues if issue.kind == "missing"]
-    for wanted in missing:
-        for played in extras:
-            if is_close_substitution(wanted, played):
-                return (summary, f"En el compás {wanted.position.measure}, prueba a cambiar "
-                        f"{simple_note(played.pitch)} por {simple_note(wanted.pitch)}.")
     if missing:
         note = missing[0]
         return (summary, f"Escucha el compás {note.position.measure} y fíjate en dónde suena "

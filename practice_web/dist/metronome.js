@@ -18,14 +18,26 @@ export function pulsesPerMeasure(meter) {
     return compound ? meter.numerator / 3 : meter.numerator;
 }
 
+export function countInDuration(meter, tempo) {
+    return quartersPerMeasure(meter) * 60 / tempo;
+}
+
 export function scoreDuration(meters, first, last, tempo) {
     const start = measureStart(meterAt(meters, first), first);
     const end = measureStart(meterAt(meters, last + 1), last + 1);
     return (end - start) * 60 / tempo;
 }
 
-export function* scoreBeats(meters, first, tempo, last = Infinity) {
-    const origin = measureStart(meterAt(meters, first), first);
+export function* scoreBeats(meters, first, tempo, last = Infinity, includeCountIn = false) {
+    const firstMeter = meterAt(meters, first);
+    if (includeCountIn) {
+        const count = pulsesPerMeasure(firstMeter);
+        const step = countInDuration(firstMeter, tempo) / count;
+        for (let beat = 0; beat < count; beat += 1) {
+            yield { seconds: (beat - count) * step, pulse: beat + 1, count, meter: firstMeter, countIn: true };
+        }
+    }
+    const origin = measureStart(firstMeter, first);
     for (let measure = first; measure <= last; measure += 1) {
         const meter = meterAt(meters, measure);
         const start = measureStart(meter, measure);

@@ -6,7 +6,7 @@
   <meta name="description" content="Gemelo digital de piano y práctica guiada con MIDI.">
   <title>PracticeMate · Gemelo digital de piano</title>
   <link rel="stylesheet" href="./styles.css?v=11">
-  <script type="module" src="./app.js?v=12"></script>
+  <script type="module" src="./app.js?v=13"></script>
 </head>
 <body>
   <header class="top">
@@ -92,8 +92,9 @@
             <div class="inline-field"><input id="tempo" type="number" min="1" max="600" step="0.1" value="80"><span>BPM</span></div>
             <label for="prepare-click">Metrónomo</label>
             <div>
-              <label class="choice"><input id="prepare-click" type="checkbox"> Al escuchar y al grabar</label>
+              <label class="choice"><input id="prepare-click" type="checkbox"> Al escuchar y durante la toma</label>
               <p id="prepare-meter" class="meter-detail"></p>
+              <p class="meter-detail">La grabación empieza después de un compás de entrada.</p>
               <p id="preview-pulse" class="meter-detail"></p>
             </div>
           </div>

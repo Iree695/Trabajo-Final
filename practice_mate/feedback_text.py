@@ -20,10 +20,30 @@ def simple_note(pitch):
     return NOTE_NAMES[pitch % 12]
 
 
-def is_close_substitution(wanted, played):
-    return (wanted.position.measure == played.position.measure
-            and abs(wanted.position.beat - played.position.beat) <= 0.25
-            and abs(wanted.pitch - played.pitch) == 1)
+def substitution_names(wanted, played):
+    expected, actual = simple_note(wanted.pitch), simple_note(played.pitch)
+    if expected == actual:
+        expected = f"{expected} de la octava {wanted.pitch // 12 - 1}"
+        actual = f"{actual} de la octava {played.pitch // 12 - 1}"
+    return expected, actual
+
+
+def note_substitutions(entries):
+    extras = [(index, issue, status) for index, (issue, status) in enumerate(entries)
+              if issue.kind == "extra"]
+    # Una pareja inequívoca en el mismo momento puede ser una nota equivocada.
+    # Si hay varias posibilidades, las notas faltantes y las de más se muestran por separado.
+    candidates = {
+        index: [extra for extra, played, extra_status in extras
+                if extra_status == status and issue.pitch != played.pitch
+                and issue.position.measure == played.position.measure
+                and abs(issue.position.beat - played.position.beat) <= 0.25]
+        for index, (issue, status) in enumerate(entries)
+        if issue.kind == "missing" and status != "corrected"
+    }
+    uses = Counter(extra for choices in candidates.values() for extra in choices)
+    return {index: choices[0] for index, choices in candidates.items()
+            if len(choices) == 1 and uses[choices[0]] == 1}
 
 
 def _instruction(issue, status, replacement):
@@ -40,11 +60,15 @@ def _instruction(issue, status, replacement):
         start = "Esta vez faltó" if status == "new" else "Faltó"
         return f"{start} {note} de la octava {issue.pitch // 12 - 1}. Toca esa nota."
 
-    text = (f"Cambia {simple_note(replacement.pitch)} por {note}." if replacement else {
-        "extra": f"Evita tocar {note} de más.",
-        "early": f"Toca {note} un poco después.",
-        "late": f"Toca {note} un poco antes.",
-    }[issue.kind])
+    if replacement:
+        wanted, played = substitution_names(issue, replacement)
+        text = f"Cambia {played} por {wanted}."
+    else:
+        text = {
+            "extra": f"Evita tocar {note} de más.",
+            "early": f"Toca {note} un poco después.",
+            "late": f"Toca {note} un poco antes.",
+        }[issue.kind]
     progress = {"improved": "Vas mejor. ", "worse": "Esta vez te alejaste más del ritmo. ",
                 "new": "Esto apareció en esta toma. "}
     return progress.get(status, "") + text
@@ -58,17 +82,7 @@ def correction_groups(issues, changes=None, *, meters=()):
         groups[issue.position.measure].append((issue, status))
 
     for measure, entries in sorted(groups.items()):
-        extras = [(index, issue, status) for index, (issue, status) in enumerate(entries)
-                  if issue.kind == "extra"]
-        candidates = {
-            index: [extra for extra, played, extra_status in extras
-                    if extra_status == status and is_close_substitution(issue, played)]
-            for index, (issue, status) in enumerate(entries)
-            if issue.kind == "missing" and status != "corrected"
-        }
-        uses = Counter(extra for choices in candidates.values() for extra in choices)
-        pairs = {index: choices[0] for index, choices in candidates.items()
-                 if len(choices) == 1 and uses[choices[0]] == 1}
+        pairs = note_substitutions(entries)
         replaced = set(pairs.values())
         meter = meters[bisect_right(meters, measure, key=lambda item: item.measure) - 1] if meters else None
         has_quarter_beats = meter is not None and (meter.numerator, meter.denominator) == (4, 4)

@@ -6,7 +6,7 @@ El Gemelo reproduce y exporta tomas MIDI. En PracticeMate, el selector **Ejercic
 
 Puedes tocar una parte de la referencia. Cuando el sistema reconoce una pista MIDI o una secuencia suficientemente larga de la obra, muestra **Parte reconocida** y evalúa las notas y el ritmo de esa interpretación. Para medir el progreso se comparan tomas con el mismo fragmento, tempo y conjunto de notas de referencia evaluadas.
 
-Marca **Al escuchar y al grabar** para activar el metrónomo. Sigue el compás de la referencia desde el primer compás elegido, acentúa el primer pulso y usa el tempo objetivo.
+Antes de grabar suena un compás de entrada. Marca **Al escuchar y durante la toma** para que el metrónomo acompañe también la referencia y la grabación. Sigue el compás del MIDI, acentúa el primer pulso y usa el tempo objetivo.
 
 ## Ejecutar en local
 

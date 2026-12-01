@@ -1,5 +1,5 @@
 import { PianoAudio } from "./audio.js?v=11";
-import { meterAt, pulsesPerMeasure, scoreBeats, scoreDuration } from "./metronome.js?v=11";
+import { countInDuration, meterAt, pulsesPerMeasure, scoreBeats, scoreDuration } from "./metronome.js?v=13";
 
 const $ = id => document.getElementById(id);
 const audio = new PianoAudio();
@@ -46,7 +46,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=12");
+    engine = new Worker("./engine.worker.js?v=13");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -216,7 +216,9 @@ function updatePressed(target, data) {
 function receive(message, timestamp = performance.now(), audible = false) {
     const data = [...message];
     if (data[0] < 0x80 || data[0] >= 0xf0) return;
-    if (capture) capture.events.push([Math.max(0, timestamp - capture.start), data]);
+    if (capture && (!capture.exercise || timestamp >= capture.start)) {
+        capture.events.push([Math.max(0, timestamp - capture.start), data]);
+    }
     if ((data[0] & 0xf0) === 0xb0 && data[1] === 64) {
         const channel = data[0] & 15;
         if (data[2] >= 64) pedals.add(channel);
@@ -390,7 +392,7 @@ function playSequence(sequence, mode, clickExercise = null) {
     const lead = clickExercise ? 0.02 : 0;
     const player = { mode, start: performance.now() + lead * 1000, index: 0, timer: null };
     playback = player;
-    if (clickExercise) startScoreMetronome(clickExercise, audio.context.currentTime + lead, true);
+    if (clickExercise) startScoreMetronome(clickExercise, audio.context.currentTime + lead, { preview: true });
     function advance() {
         if (playback !== player) return;
         const elapsed = performance.now() - player.start;
@@ -443,20 +445,25 @@ function stopMetronome() {
 function updateMetronomeText() {
     const exercise = capture?.exercise;
     const meter = exercise && (metronome?.playingMeter ?? meterAt(exerciseMeters(exercise), exercise.first));
-    const status = exercise ? `Metrónomo · ${meter.numerator}/${meter.denominator} · ` +
-        `${exercise.tempo} BPM · ${metronome ? "activado" : "desactivado"}` : "";
+    let status = "";
+    if (exercise) {
+        const kind = capture.preparing ? "Compás de entrada" : "Metrónomo";
+        status = `${kind} · ${meter.numerator}/${meter.denominator} · ${exercise.tempo} BPM`;
+        if (!capture.preparing) status += metronome ? " · activado" : " · desactivado";
+    }
     if ($("metronome-status").textContent !== status) $("metronome-status").textContent = status;
     $("metronome-button").textContent = metronome ? "Desactivar metrónomo" : "Activar metrónomo";
+    $("metronome-button").disabled = Boolean(capture?.preparing);
 }
 
 function exerciseMeters(exercise) {
     return references.get(exercise.reference)?.meters;
 }
 
-function startScoreMetronome(exercise, origin, preview = false) {
+function startScoreMetronome(exercise, origin, { preview = false, intro = false, continuePlaying = true } = {}) {
     stopMetronome();
-    const beats = scoreBeats(exerciseMeters(exercise), exercise.first, exercise.tempo,
-        preview ? exercise.last : Infinity);
+    const last = preview ? exercise.last : continuePlaying ? Infinity : exercise.first - 1;
+    const beats = scoreBeats(exerciseMeters(exercise), exercise.first, exercise.tempo, last, intro);
     const output = audio.context.createGain();
     output.connect(audio.output);
     const clock = { next: beats.next(), timer: null, preview, output, visuals: new Set() };
@@ -472,7 +479,8 @@ function startScoreMetronome(exercise, origin, preview = false) {
                 clock.visuals.delete(timer);
                 clock.playingMeter = beat.meter;
                 const label = preview ? "preview-pulse" : "metronome-position";
-                $(label).textContent = `Compás ${beat.measure} · Pulso ${beat.pulse} de ${beat.count}`;
+                $(label).textContent = beat.countIn ? `Entrada · Pulso ${beat.pulse} de ${beat.count}` :
+                    `Compás ${beat.measure} · Pulso ${beat.pulse} de ${beat.count}`;
                 if (!preview) updateMetronomeText();
             }, (at - now) * 1000);
             clock.visuals.add(timer);
@@ -485,9 +493,25 @@ function startScoreMetronome(exercise, origin, preview = false) {
 }
 
 function startMetronome() {
-    if (!capture?.exercise || !audio.context) return;
+    if (!capture?.exercise || capture.preparing || !audio.context) return;
     capture.exercise.metronome = true;
     startScoreMetronome(capture.exercise, capture.audioStart);
+}
+
+function beginPracticeCapture(session) {
+    if (capture !== session) return;
+    const remaining = session.audioStart - audio.context.currentTime;
+    if (remaining > 0) {
+        session.countTimer = setTimeout(() => beginPracticeCapture(session), Math.ceil(remaining * 1000));
+        return;
+    }
+    session.preparing = false;
+    session.events.unshift(...[...pedals].map(channel => [0, [0xb0 | channel, 64, 127]]));
+    $("recording-heading").textContent = "Grabando ejercicio";
+    $("finish-recording").textContent = "Terminar de grabar";
+    if (!session.exercise.metronome) stopMetronome();
+    else updateMetronomeText();
+    reportStatus("Grabando la interpretación…");
 }
 
 function startCapture(mode, exercise = null) {
@@ -498,18 +522,28 @@ function startCapture(mode, exercise = null) {
         return;
     }
     if (playback && playback.mode !== "demo") stopPlayback();
-    const events = [...pressed.values()].map(data => [0, data]);
-    for (const channel of pedals) events.push([0, [0xb0 | channel, 64, 127]]);
-    capture = { mode, exercise, source, start: performance.now(), events,
-        audioStart: audio.context ? audio.context.currentTime + 0.02 : null };
+    const events = [];
+    if (!exercise) {
+        for (const data of pressed.values()) events.push([0, data]);
+        for (const channel of pedals) events.push([0, [0xb0 | channel, 64, 127]]);
+    }
+    const meter = exercise && meterAt(exerciseMeters(exercise), exercise.first);
+    const preparation = exercise ? 0.05 + countInDuration(meter, exercise.tempo) : 0;
+    const session = { mode, exercise, source, start: performance.now() + preparation * 1000, events,
+        audioStart: exercise ? audio.context.currentTime + preparation : null, preparing: Boolean(exercise) };
+    capture = session;
     showNotice();
     if (exercise) {
+        exercise.metronome = $("prepare-click").checked;
+        $("recording-heading").textContent = "Prepárate";
+        $("finish-recording").textContent = "Cancelar entrada";
         $("recording-context").textContent = exerciseCaption(exercise);
         showPractice("recording");
-        if ($("prepare-click").checked) startMetronome();
+        startScoreMetronome(exercise, session.audioStart, { intro: true, continuePlaying: exercise.metronome });
+        session.countTimer = setTimeout(() => beginPracticeCapture(session), preparation * 1000);
     }
     updateMetronomeText();
-    reportStatus("Grabando la interpretación…");
+    reportStatus(exercise ? "Escucha el compás de entrada." : "Grabando la interpretación…");
     updateControls();
 }
 
@@ -517,7 +551,13 @@ async function closeCapture(interrupted = false) {
     if (!capture) return;
     const finished = capture;
     capture = null;
+    clearTimeout(finished.countTimer);
     stopMetronome();
+    if (finished.preparing) {
+        showPractice("prepare");
+        reportStatus(interrupted ? "Se desconectó el piano durante la entrada." : "Entrada cancelada.");
+        return;
+    }
     const elapsed = performance.now() - finished.start;
     if (playback?.mode === "demo") stopPlayback();
     const events = finished.events.toSorted((left, right) => left[0] - right[0]);
@@ -544,6 +584,7 @@ async function closeCapture(interrupted = false) {
         const reference = await referenceBytes(finished.exercise.reference);
         const data = await analyze("capture", {
             events, duration, exercise: finished.exercise, source: finished.source, interrupted, history,
+            startOffsetSeconds: 0,
         }, { reference });
         if (hasNotes && data.midi && take?.events === events) take.midi = data.midi;
         const evaluatedEnd = data.feedback?.evaluated_last_measure;
