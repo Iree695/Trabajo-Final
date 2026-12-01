@@ -51,7 +51,7 @@ def validate(manifest: Path, split: str, tolerance_ms: float) -> dict:
             report["detected_issues"] = detected.total()
             report["matched_issues"] = matched
 
-            measured = {tempo.measure: tempo.bpm for tempo in result.tempos}
+            measured = {tempo.measure: tempo.bpm for tempo in result.tempos if tempo.bpm is not None}
             for measure, bpm in take.get("tempo_by_measure", {}).items():
                 annotated_tempos += 1
                 if int(measure) in measured:

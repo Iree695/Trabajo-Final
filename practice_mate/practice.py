@@ -4,7 +4,7 @@ import json
 import sqlite3
 from collections import Counter, defaultdict, deque
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
@@ -21,7 +21,9 @@ from .feedback_text import CorrectionGroup, correction_groups, note_substitution
 
 
 MIN_TIMING_CHANGE_MS = 20
-TEMPO_DIFFERENCE_RATIO = 0.08
+HISTORY_TIMING_TOLERANCE_MS = 100.0
+PRACTICE_TIMING_TOLERANCE_MS = 175.0
+TEMPO_DIFFERENCE_RATIO = 0.12
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +106,7 @@ class PracticeTrainer:
         first_measure: int = 1,
         last_measure: int | None = None,
         target_bpm: float | None = None,
-        tolerance_ms: float = 100.0,
+        tolerance_ms: float | None = None,
         metronome_enabled: bool = False,
         interrupted: bool = False,
         start_offset_seconds: float | None = None,
@@ -120,8 +122,9 @@ class PracticeTrainer:
         if last_measure is None and score.notes:
             last_measure = score.position(score.notes[-1].tick).measure
         recorded = read_midi_notes(take)
+        history_tolerance = HISTORY_TIMING_TOLERANCE_MS if tolerance_ms is None else tolerance_ms
         alignment_settings = dict(first_measure=first_measure, target_bpm=target_bpm,
-                                  tolerance_ms=tolerance_ms, start_offset_seconds=start_offset_seconds)
+                                  tolerance_ms=history_tolerance, start_offset_seconds=start_offset_seconds)
         analysis = compare_performance(score, recorded, last_measure=last_measure, **alignment_settings)
         evaluated_last_measure = None
         details = ()
@@ -144,12 +147,17 @@ class PracticeTrainer:
             analysis = candidate
 
         signature = _exercise_key(
-            score, first_measure, last_measure, analysis.target_bpm, tolerance_ms, analysis.partial_scope,
+            score, first_measure, last_measure, analysis.target_bpm, history_tolerance, analysis.partial_scope,
         )
         current = PracticeAttempt(
             analysis, datetime.now(timezone.utc).isoformat(timespec="seconds"), metronome_enabled,
         )
         previous = self._record_attempt(signature, current, capture_id)
+        if tolerance_ms is None:
+            current = _apply_practice_tolerance(current)
+            analysis = current.analysis
+            if previous is not None:
+                previous = _apply_practice_tolerance(previous)
         changes = _compare_issues(previous.analysis.issues, analysis.issues) if previous else ()
         corrections = tuple(correction_groups(analysis.issues, changes if previous else None, meters=score.meters))
         recommendation = _recommend(analysis, first_measure, meters=score.meters)
@@ -222,6 +230,13 @@ def _suggest_later_end(score, recorded, last_measure, result, settings):
     return best
 
 
+def _apply_practice_tolerance(attempt: PracticeAttempt) -> PracticeAttempt:
+    # Conservamos el umbral del historial y aplicamos el nuevo margen a ambos intentos.
+    issues = tuple(issue for issue in attempt.analysis.issues
+                   if issue.deviation_ms is None or abs(issue.deviation_ms) > PRACTICE_TIMING_TOLERANCE_MS)
+    return replace(attempt, analysis=replace(attempt.analysis, issues=issues))
+
+
 def _diagnostic_details(result: AnalysisResult) -> tuple[str, ...]:
     if not result.partial_scope:
         return (f"Se grabaron {result.recorded_notes} notas. Coincidieron {result.matched_notes} con la referencia.",
@@ -264,8 +279,9 @@ def _review_unreliable_take(score, recorded, first_measure, analysis):
         )
 
     details = (*_diagnostic_details(analysis), *opening)
-    if analysis.tempos:
-        estimates = ", ".join(f"compás {tempo.measure}, {tempo.bpm:.0f} BPM" for tempo in analysis.tempos)
+    estimates = ", ".join(f"compás {tempo.measure}, {tempo.bpm:.0f} BPM"
+                          for tempo in analysis.tempos if tempo.bpm is not None)
+    if estimates:
         details += (f"Tempo orientativo · {estimates}.",)
     return PracticeFeedback(notice=analysis.unreliable_reason, details=details)
 
@@ -326,7 +342,8 @@ def _compare_issues(
 
 def _recommend(result: AnalysisResult, first_measure: int, *, meters) -> Recommendation | None:
     goal = result.target_bpm
-    tempos = {tempo.measure: tempo.bpm for tempo in result.tempos}
+    tempos = {tempo.measure: tempo.bpm for tempo in result.tempos
+              if tempo.bpm is not None and not tempo.approximate}
     largest_difference = 0.0
     tempo_advice = None
     for measure, bpm in tempos.items():

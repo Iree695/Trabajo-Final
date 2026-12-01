@@ -36,8 +36,9 @@ class NoteIssue:
 @dataclass(frozen=True, slots=True)
 class MeasureTempo:
     measure: int
-    bpm: float
+    bpm: float | None
     intervals: int
+    approximate: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,23 +288,55 @@ def _recognize_part(expected, actual, aligned, matches, recorded_count, start_ti
 
 
 def _measure_tempos(
-    reference: MidiNotes, aligned: list[tuple[_Onset, _Onset]]
+    reference: MidiNotes, recorded: list[_Onset], aligned: list[tuple[_Onset, _Onset]],
+    *, start_tick: Fraction, end_tick: Fraction, seconds_per_tick: float,
 ) -> tuple[MeasureTempo, ...]:
-    intervals_by_measure: dict[int, list[float]] = defaultdict(list)
-    for (before, played_before), (after, played_after) in zip(aligned, aligned[1:]):
-        start_tick = before.notes[0][1].tick
-        end_tick = after.notes[0][1].tick
-        measure = reference.position(start_tick).measure
-        elapsed = played_after.time - played_before.time
-        if elapsed > 0 and reference.position(end_tick).measure == measure:
-            quarters = (end_tick - start_tick) / reference.ticks_per_beat
-            intervals_by_measure[measure].append(60 * quarters / elapsed)
+    # Las notas emparejadas sitúan las demás pulsaciones dentro de la partitura.
+    ticks = [expected.notes[0][1].tick for expected, _ in aligned]
+    times = [played.time for _, played in aligned]
+    played_measures = set()
+    for onset in recorded:
+        following = bisect_right(times, onset.time)
+        if 0 < following < len(times):
+            elapsed = times[following] - times[following - 1]
+            fraction = (onset.time - times[following - 1]) / elapsed
+            tick = ticks[following - 1] + fraction * (ticks[following] - ticks[following - 1])
+        else:
+            anchor = 0 if following == 0 else -1
+            tick = ticks[anchor] + (onset.time - times[anchor]) / seconds_per_tick
+        tick = round(tick)
+        if start_tick <= tick < end_tick:
+            played_measures.add(reference.position(tick).measure)
 
-    return tuple(
-        MeasureTempo(measure, median(intervals), len(intervals))
-        for measure, intervals in sorted(intervals_by_measure.items())
-        if len(intervals) >= 2
-    )
+    measures = sorted(played_measures)
+    intervals_by_measure: dict[int, list[float]] = defaultdict(list)
+    boundary_intervals: dict[int, list[float]] = defaultdict(list)
+    for (before, played_before), (after, played_after) in zip(aligned, aligned[1:]):
+        first_tick = before.notes[0][1].tick
+        last_tick = after.notes[0][1].tick
+        first_measure = reference.position(first_tick).measure
+        last_measure = reference.position(last_tick).measure
+        elapsed = played_after.time - played_before.time
+        if elapsed <= 0:
+            continue
+        quarters = (last_tick - first_tick) / reference.ticks_per_beat
+        measured_bpm = 60 * quarters / elapsed
+        if first_measure == last_measure:
+            intervals_by_measure[first_measure].append(measured_bpm)
+        else:
+            left = bisect_left(measures, first_measure)
+            right = bisect_right(measures, last_measure)
+            for measure in measures[left:right]:
+                boundary_intervals[measure].append(measured_bpm)
+
+    tempos = []
+    for measure in measures:
+        local = intervals_by_measure[measure]
+        # Si faltan entradas dentro del compás, usamos los intervalos que cruzan su límite.
+        intervals = local or boundary_intervals[measure]
+        tempos.append(MeasureTempo(measure, median(intervals) if intervals else None,
+                                   len(intervals), approximate=len(local) < 2 and bool(intervals)))
+    return tuple(tempos)
 
 
 def compare_performance(
@@ -377,7 +410,8 @@ def compare_performance(
     )
     return AnalysisResult(
         len(expected_notes), len(recorded.notes), len(matches), bpm,
-        issues, _measure_tempos(reference, aligned),
+        issues, _measure_tempos(reference, actual, aligned, start_tick=start_tick, end_tick=end_tick,
+                                seconds_per_tick=seconds_per_tick),
         unreliable_reason=notice, partial_scope=partial_scope,
     )
 

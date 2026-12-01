@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import mido
 
 from piano_twin.midi_notes import Meter, MusicalPosition, read_midi_notes
-from practice_mate.analysis import NoteIssue, compare_performance
+from practice_mate.analysis import MeasureTempo, NoteIssue, compare_performance
 from practice_mate.feedback_text import CorrectionGroup, IssueCounts, correction_groups, issue_counts
 from practice_mate.practice import PracticeTrainer
 from practice_web.web_engine import run_request
@@ -90,7 +90,7 @@ class PartialPracticeTests(unittest.TestCase):
                                                    [index * 500 + 200, [128, pitch, 0]])]
                 feedback = json.loads(run_request(json.dumps(request), workdir=workdir))["feedback"]
 
-            request["events"][0][0] = 125
+            request["events"][0][0] = 190
             timing = json.loads(run_request(json.dumps(request), workdir=workdir))["feedback"]
 
         self.assertEqual(feedback["previous"]["counts"],
@@ -103,6 +103,48 @@ class PartialPracticeTests(unittest.TestCase):
                       timing["corrections"][0]["instructions"][0])
         self.assertIn("Pulsa esa tecla justo cuando suene el clic del pulso 1.",
                       timing["recommendation"]["reason"])
+
+    def test_practice_gives_both_attempts_more_room_for_small_rhythm_variations(self):
+        melody = (60, 62, 64, 65, 69, 71, 72, 74)
+        reference = make_take((0, melody))
+        take = make_take((0, (60, 62, 64, 65, 67, 71, 72, 74)))
+        # Desplaza el comienzo del primer Do 125 ms y el del Re 190 ms.
+        for index, ticks in ((0, 120), (2, 182)):
+            take.tracks[0][index].time += ticks
+            take.tracks[0][index + 1].time -= ticks
+        with TemporaryDirectory() as folder:
+            trainer = PracticeTrainer(Path(folder) / "history.sqlite3")
+            previous = trainer.evaluate(reference, take, tolerance_ms=100, start_offset_seconds=0)
+            feedback = trainer.evaluate(reference, take, start_offset_seconds=0)
+
+        self.assertEqual(issue_counts(previous.current.analysis.issues), IssueCounts(1, 0, 0, 2))
+        self.assertIsNotNone(feedback.previous)
+        self.assertEqual(issue_counts(feedback.previous.analysis.issues), IssueCounts(1, 0, 0, 1))
+        self.assertEqual(issue_counts(feedback.current.analysis.issues), IssueCounts(1, 0, 0, 1))
+        self.assertEqual([issue.pitch for issue in feedback.current.analysis.issues if issue.kind == "late"], [62])
+
+    def test_estimates_tempo_for_sparse_measures_and_lists_played_measures_only(self):
+        melody = [None] * 17
+        for index, pitch in ((0, 60), (4, 62), (8, 64), (9, 65), (10, 67), (16, 69)):
+            melody[index] = pitch
+        reference = read_midi_notes(make_take((0, melody)))
+        result = compare_performance(reference, reference)
+        self.assertEqual(result.tempos, (
+            MeasureTempo(1, 120, 1, approximate=True),
+            MeasureTempo(2, 120, 2, approximate=True),
+            MeasureTempo(3, 120, 2),
+            MeasureTempo(5, 120, 1, approximate=True),
+        ))
+
+        melody[12] = 76
+        with_extra = compare_performance(reference, read_midi_notes(make_take((0, melody))))
+        self.assertEqual(with_extra.tempos[3], MeasureTempo(4, 120, 1, approximate=True))
+
+    def test_shows_single_recorded_chord_without_guessing_a_tempo(self):
+        chord = read_midi_notes(make_take((0, (60,)), (0, (64,)), (0, (67,))))
+        result = compare_performance(chord, chord)
+        self.assertTrue(result.reliable)
+        self.assertEqual(result.tempos, (MeasureTempo(1, None, 0),))
 
     def test_one_part_reports_its_omission_and_tracks_its_correction(self):
         reference = make_take((0, UPPER), (1, LOWER))

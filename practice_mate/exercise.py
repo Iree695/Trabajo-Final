@@ -161,12 +161,16 @@ def exercise_feedback_sections(feedback: PracticeFeedback, settings: ExerciseSet
 
     tempos = []
     if current.tempos:
-        before = {tempo.measure: tempo.bpm for tempo in previous.tempos} if previous else {}
+        before = {tempo.measure: tempo.bpm for tempo in previous.tempos if tempo.bpm is not None} if previous else {}
         for tempo in current.tempos:
+            if tempo.bpm is None:
+                tempos.append(f"Compás {tempo.measure} · Sin datos suficientes")
+                continue
             prior = f"{before[tempo.measure]:.0f} → " if tempo.measure in before else ""
-            tempos.append(f"Compás {tempo.measure} · {prior}{tempo.bpm:.0f} BPM")
+            approximate = "≈ " if tempo.approximate else ""
+            tempos.append(f"Compás {tempo.measure} · {prior}{approximate}{tempo.bpm:.0f} BPM")
     else:
-        tempos.append("Se necesitan al menos dos intervalos emparejados dentro de un compás.")
+        tempos.append("Se necesitan notas en dos momentos distintos para estimar el tempo.")
 
     if advice := feedback.recommendation:
         click = "con metrónomo" if advice.use_metronome else "sin metrónomo"

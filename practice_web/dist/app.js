@@ -46,7 +46,7 @@ function loadHistory() {
 
 function getWorker() {
     if (engine) return engine;
-    engine = new Worker("./engine.worker.js?v=15");
+    engine = new Worker("./engine.worker.js?v=16");
     engine.onmessage = ({ data: { id, result, error } }) => {
         const request = pending.get(id);
         if (!request) return;
@@ -793,8 +793,13 @@ function renderFeedback(feedback) {
     }
     grid.append(comparison);
     grid.append(renderCorrections(feedback));
-    const tempos = result.tempos.map(item => `Compás ${item.measure} · ${Math.round(item.bpm)} BPM`);
-    grid.append(listSection("Tempo por compás", tempos.length ? tempos : ["La toma tiene pocos intervalos para estimar el tempo."]));
+    const tempos = result.tempos.map(({ measure, bpm, approximate }) => {
+        const estimate = bpm === null ? "Sin datos suficientes" :
+            `${approximate ? "≈ " : ""}${Math.round(bpm)} BPM`;
+        return `Compás ${measure} · ${estimate}`;
+    });
+    grid.append(listSection("Tempo por compás", tempos.length ? tempos :
+        ["Se necesitan notas en dos momentos distintos para estimar el tempo."]));
     const advice = element("section", "", "card wide recommendation");
     advice.append(element("h2", "Qué practicar"), element("p", recommendation ?
         recommendation.reason : "El intento está dentro de la tolerancia del ejercicio."));
