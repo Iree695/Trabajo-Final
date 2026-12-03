@@ -50,8 +50,14 @@ p { margin: 0; }
 .actions { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
 .section-actions { justify-content: flex-end; margin-top: 1rem; }
 .piano-card .piano-heading { margin-bottom: .95rem; }
-.transport { margin-top: 1rem; }
+.transport, .twin-status { margin-top: 1rem; }
 .transport .actions { margin-top: 1rem; }
+.twin-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem 1rem; margin: .85rem 0 0; }
+.twin-readings dt { color: var(--muted); font-size: .875rem; }
+.twin-readings dd { margin: .15rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.twin-summary { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: .75rem; overflow-wrap: anywhere; }
+.twin-summary h3 { margin: 0 0 .25rem; font-size: .875rem; color: var(--muted); }
+#twin-summary[data-quality="interrupted"] { color: var(--alert); }
 .virtual-hint { margin-top: .65rem; }
 .notice { margin-top: 1rem; background: var(--alert-bg); color: var(--alert); border: 1px solid currentColor; padding: .7rem .95rem; border-radius: .55rem; }
 .notice.info { background: var(--soft); color: var(--ink); border-color: var(--border); }

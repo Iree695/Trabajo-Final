@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Gemelo digital de piano y práctica guiada con MIDI.">
   <title>PracticeMate · Gemelo digital de piano</title>
-  <link rel="stylesheet" href="./styles.css?v=11">
-    <script type="module" src="./app.js?v=16"></script>
+  <link rel="stylesheet" href="./styles.css?v=17">
+  <script type="module" src="./app.js?v=17"></script>
 </head>
 <body>
   <header class="top">
@@ -54,6 +54,27 @@
         <div class="keyboard" id="twin-keys" aria-label="Teclas del gemelo"></div>
         <p class="virtual-hint" hidden>Usa el ratón, o las teclas A S D F G H J K para tocar de Do a Do.</p>
       </div>
+      <section class="card twin-status" aria-labelledby="twin-status-heading">
+        <h2 id="twin-status-heading">Estado del teclado</h2>
+        <dl class="twin-readings">
+          <div>
+            <dt>Último evento</dt>
+            <dd id="twin-event">Sin eventos</dd>
+          </div>
+          <div>
+            <dt>Última velocidad MIDI</dt>
+            <dd id="twin-velocity">—</dd>
+          </div>
+          <div>
+            <dt>Tiempo desde que empezó la toma</dt>
+            <dd id="twin-event-time">—</dd>
+          </div>
+        </dl>
+        <div class="twin-summary">
+          <h3>Última grabación o archivo</h3>
+          <p id="twin-summary">Todavía no hay una toma.</p>
+        </div>
+      </section>
       <section class="card transport" aria-label="Grabación y reproducción">
         <div class="piano-heading">
           <div>

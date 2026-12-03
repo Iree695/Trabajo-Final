@@ -213,6 +213,28 @@ function updatePressed(target, data) {
     paintKeys();
 }
 
+function showTwinNote(data, timestamp) {
+    const [status, pitch, velocity] = data;
+    const type = status & 0xf0;
+    if (type !== 0x80 && type !== 0x90) return;
+    const down = type === 0x90 && velocity > 0;
+    const name = noteName(pitch);
+    $("twin-event").textContent = `${down ? "Pulsada" : "Liberada"} · ${name} (MIDI ${pitch})`;
+    if (down) $("twin-velocity").textContent = `${velocity} de 127 · ${name}`;
+    $("twin-event-time").textContent = capture?.mode === "gemelo" && timestamp >= capture.start ?
+        `${Math.round(timestamp - capture.start)} ms` : "—";
+}
+
+function showTwinTake(events, duration, origin, interrupted = false) {
+    const count = events.filter(([, data]) => (data[0] & 0xf0) === 0x90 && data[2] > 0).length;
+    const seconds = (duration / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 });
+    const state = interrupted ? "Interrumpida" : count ? "Lista" : "Sin notas";
+    const summary = $("twin-summary");
+    summary.dataset.quality = interrupted ? "interrupted" : "closed";
+    summary.textContent = `${state} · ${origin} · ${seconds} s · ${count} ${count === 1 ? "pulsación" : "pulsaciones"}`;
+    if (!count && take) summary.textContent += ". La toma anterior sigue disponible.";
+}
+
 function receive(message, timestamp = performance.now(), audible = false) {
     const data = [...message];
     if (data[0] < 0x80 || data[0] >= 0xf0) return;
@@ -225,6 +247,7 @@ function receive(message, timestamp = performance.now(), audible = false) {
         else pedals.delete(channel);
     }
     updatePressed(pressed, data);
+    if (view === "gemelo") showTwinNote(data, timestamp);
     if (audible) audio.play(data);
 }
 
@@ -296,6 +319,9 @@ function setSource(next) {
     pressed.clear();
     pedals.clear();
     virtualHeld.clear();
+    $("twin-event").textContent = "Sin eventos";
+    $("twin-velocity").textContent = "—";
+    $("twin-event-time").textContent = "—";
     paintKeys();
     updateControls();
 }
@@ -531,6 +557,10 @@ function startCapture(mode, exercise = null) {
     const preparation = exercise ? 0.05 + countInDuration(meter, exercise.tempo) : 0;
     const session = { mode, exercise, source, start: performance.now() + preparation * 1000, events,
         audioStart: exercise ? audio.context.currentTime + preparation : null, preparing: Boolean(exercise) };
+    if (mode === "gemelo") {
+        session.origin = { midi: midiPort?.name || "Entrada MIDI", virtual: "Teclado virtual", demo: "Demo" }[source];
+        $("twin-event-time").textContent = "—";
+    }
     capture = session;
     showNotice();
     if (exercise) {
@@ -572,6 +602,7 @@ async function closeCapture(interrupted = false) {
     reportStatus(interrupted ? "Grabación interrumpida." : hasNotes ?
         "Grabación lista. Puedes escucharla o guardarla." : "No se registraron notas.");
     if (!finished.exercise) {
+        showTwinTake(events, duration, finished.origin, interrupted);
         updateControls();
         return;
     }
@@ -900,6 +931,7 @@ bind("import-file", "change", async event => {
         take = { ...imported, midi: importedMidi };
         showNotice();
         reportStatus(`MIDI abierto · ${file.name}`);
+        showTwinTake(take.events, take.duration, `Archivo MIDI · ${file.name}`);
         playSequence(take, "take");
     } catch (error) {
         reportStatus("No se pudo abrir el archivo MIDI.");
