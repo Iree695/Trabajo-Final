@@ -6,7 +6,7 @@
   <meta name="description" content="Gemelo digital de piano y práctica guiada con MIDI.">
   <title>PracticeMate · Gemelo digital de piano</title>
   <link rel="stylesheet" href="./styles.css?v=18">
-  <script type="module" src="./app.js?v=18"></script>
+  <script type="module" src="./app.js?v=19"></script>
 </head>
 <body>
   <header class="top">
@@ -51,8 +51,9 @@
             </select>
           </label>
         </div>
-        <div class="keyboard" id="twin-keys" role="group" aria-label="Teclas del gemelo" aria-describedby="twin-key-help"></div>
-        <p class="virtual-hint" id="twin-key-help" hidden>Haz clic en el teclado virtual o enfócalo con Tab. Con A S D F G H J K puedes tocar de Do a Do.</p>
+        <div class="keyboard" id="twin-keys" role="group" aria-label="Teclas del gemelo" aria-describedby="twin-key-help twin-octave"></div>
+        <p class="virtual-hint" id="twin-key-help" hidden>Toca con el ratón o con las letras. Usa <kbd>A S D F G H J K</kbd> para las blancas y <kbd>W E T Y U</kbd> para las negras. <kbd>Z</kbd> baja una octava y <kbd>X</kbd> la sube.</p>
+        <p class="virtual-hint" id="twin-octave" role="status" hidden></p>
       </div>
       <section class="card twin-status" aria-labelledby="twin-status-heading">
         <h2 id="twin-status-heading">Estado del teclado</h2>
@@ -137,9 +138,10 @@
             </div>
             <button type="button" id="metronome-button">Activar metrónomo</button>
           </div>
-          <div class="keyboard" id="practice-keys" role="group" aria-label="Teclas durante la toma" aria-describedby="practice-key-help"></div>
+          <div class="keyboard" id="practice-keys" role="group" aria-label="Teclas durante la toma" aria-describedby="practice-key-help practice-octave"></div>
           <p class="last-note">Última nota · —</p>
-          <p class="virtual-hint" id="practice-key-help" hidden>Haz clic en el teclado virtual o enfócalo con Tab. Con A S D F G H J K puedes tocar de Do a Do.</p>
+          <p class="virtual-hint" id="practice-key-help" hidden>Toca con el ratón o con las letras. Usa <kbd>A S D F G H J K</kbd> para las blancas y <kbd>W E T Y U</kbd> para las negras. <kbd>Z</kbd> baja una octava y <kbd>X</kbd> la sube.</p>
+          <p class="virtual-hint" id="practice-octave" role="status" hidden></p>
         </div>
         <div class="actions section-actions">
           <button id="finish-recording" type="button" class="primary">Terminar de grabar</button>

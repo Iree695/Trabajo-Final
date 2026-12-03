@@ -1,6 +1,6 @@
 # PracticeMate web
 
-La web reúne el Gemelo y PracticeMate en dos secciones. El navegador recibe el MIDI del instrumento conectado al ordenador que abre la página. El usuario concede acceso al pulsar **Conectar piano**. **Usar teclado virtual** permite probar la grabación con el ratón o con las letras A S D F G H J K.
+La web reúne el Gemelo y PracticeMate en dos secciones. El navegador recibe el MIDI del instrumento conectado al ordenador que abre la página. El usuario concede acceso al pulsar **Conectar piano**. **Usar teclado virtual** permite tocar con el ratón o con las letras. Las blancas son **A S D F G H J K** y las negras son **W E T Y U**. Pulsa **Z** para bajar una octava o **X** para subirla. Puedes mantener varias letras pulsadas para tocar un acorde.
 
 El Gemelo reproduce y exporta tomas MIDI. En PracticeMate, el selector **Ejercicio** contiene los MIDI de `referencias_midi/`. También puedes cargar una referencia propia, escuchar el fragmento, grabar con metrónomo y comparar dos tomas. **Nueva sesión de práctica** inicia un historial separado en el mismo navegador.
 

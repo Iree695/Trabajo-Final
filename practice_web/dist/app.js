@@ -6,7 +6,7 @@ const audio = new PianoAudio();
 const pending = new Map();
 const references = new Map();
 const noteNames = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"];
-const computerKeys = new Map([...("asdfghjk")].map((key, index) => [key, [60, 62, 64, 65, 67, 69, 71, 72][index]]));
+const computerKeys = new Map([...("awsedftgyhujk")].map((key, semitone) => [key, semitone]));
 const virtualHeld = new Map();
 const pressed = new Map();
 const listening = new Map();
@@ -21,6 +21,7 @@ let midiPort;
 let wantsMIDI = false;
 let view = "gemelo";
 let source = "none";
+let computerBaseNote = 60;
 let take;
 let capture;
 let playback;
@@ -188,6 +189,19 @@ function focusVirtualKeyboard() {
     else if (!$("recording").hidden) $("practice-keys").focus({ preventScroll: true });
 }
 
+function setComputerOctave(baseNote) {
+    const keyboard = $(view === "gemelo" ? "twin-keys" : "practice-keys");
+    const pitches = [...keyboardElements.get(keyboard).keys()];
+    const lowestC = Math.ceil(Math.min(...pitches) / 12) * 12;
+    const highestStart = Math.floor(Math.max(...pitches) / 12) * 12 - 12;
+    computerBaseNote = Math.max(lowestC, Math.min(highestStart, baseNote));
+    const range = `Octava activa · ${noteName(computerBaseNote)} a ${noteName(computerBaseNote + 12)}`;
+    for (const id of ["twin-octave", "practice-octave"]) {
+        const label = $(id);
+        if (label.textContent !== range) label.textContent = range;
+    }
+}
+
 function paintKeys() {
     const active = playback && playback.mode !== "demo" ? listening : pressed;
     const pitches = new Set([...active.values()].map(data => data[1]));
@@ -260,9 +274,11 @@ function receive(message, timestamp = performance.now(), audible = false) {
 
 function virtualNoteDown(identifier, note) {
     if (virtualHeld.has(identifier)) return;
+    const alreadyHeld = [...virtualHeld.values()].includes(note);
+    virtualHeld.set(identifier, note);
+    if (alreadyHeld) return;
     audio.activate().catch(() => showNotice("No se pudo iniciar el audio del navegador."));
     if (playback && playback.mode !== "demo") stopPlayback();
-    virtualHeld.set(identifier, note);
     receive([0x90, note, 82], performance.now(), true);
 }
 
@@ -277,9 +293,13 @@ window.addEventListener("keydown", event => {
     if (source !== "virtual" || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
         event.target.closest("input, select, textarea")) return;
     const key = event.key.toLowerCase();
-    if (!computerKeys.has(key)) return;
-    event.preventDefault();
-    virtualNoteDown(`key-${key}`, computerKeys.get(key));
+    if (key === "z" || key === "x") {
+        event.preventDefault();
+        setComputerOctave(computerBaseNote + (key === "z" ? -12 : 12));
+    } else if (computerKeys.has(key)) {
+        event.preventDefault();
+        virtualNoteDown(`key-${key}`, computerBaseNote + computerKeys.get(key));
+    }
 });
 window.addEventListener("keyup", event => virtualNoteUp(`key-${event.key.toLowerCase()}`));
 window.addEventListener("blur", () => {
@@ -392,6 +412,7 @@ async function connectMIDI() {
 
 function showView() {
     view = location.hash === "#practica" ? "practica" : "gemelo";
+    setComputerOctave(computerBaseNote);
     document.body.dataset.view = view;
     $("gemelo").hidden = view !== "gemelo";
     $("practica").hidden = view !== "practica";
@@ -881,6 +902,7 @@ bind("virtual-button", "click", async () => {
 bind("keyboard-range", "change", event => {
     const full = event.target.value === "88";
     buildKeyboard($("twin-keys"), full ? 21 : 36, full ? 108 : 96);
+    setComputerOctave(computerBaseNote);
     focusVirtualKeyboard();
 });
 bind("demo-button", "click", async () => {
