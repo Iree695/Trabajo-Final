@@ -76,7 +76,7 @@ button:disabled, select:disabled { opacity: .56; cursor: default; }
 body[data-view="gemelo"] .primary { color: #08251d; }
 .primary:hover:enabled { background-color: var(--accent-hover); border-color: var(--accent-hover); }
 .quiet { background: transparent; }
-button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible, .keyboard:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 select { appearance: none; padding-right: 2.15rem; max-width: 100%; background-image: linear-gradient(45deg, transparent 53%, var(--muted) 55%), linear-gradient(135deg, var(--muted) 45%, transparent 47%); background-position: calc(100% - 1rem) 53%, calc(100% - .7rem) 53%; background-size: .32rem .32rem; background-repeat: no-repeat; }
 .inline-field { display: flex; align-items: center; gap: .55rem; }
 .form-grid { display: grid; grid-template-columns: minmax(7.5rem, 12rem) minmax(0, 1fr); align-items: center; gap: 1rem; }

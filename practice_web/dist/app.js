@@ -173,12 +173,19 @@ function wireKey(key, note) {
     key.addEventListener("pointerdown", event => {
         if (source !== "virtual") return;
         event.preventDefault();
+        focusVirtualKeyboard();
         key.setPointerCapture(event.pointerId);
         virtualNoteDown(`pointer-${event.pointerId}`, note);
     });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
         key.addEventListener(type, event => virtualNoteUp(`pointer-${event.pointerId}`));
     }
+}
+
+function focusVirtualKeyboard() {
+    if (source !== "virtual") return;
+    if (view === "gemelo") $("twin-keys").focus({ preventScroll: true });
+    else if (!$("recording").hidden) $("practice-keys").focus({ preventScroll: true });
 }
 
 function paintKeys() {
@@ -293,6 +300,7 @@ function updateControls() {
     $("virtual-button").disabled = capturing || processing;
     $("port-select").disabled = capturing || processing;
     for (const hint of document.querySelectorAll(".virtual-hint")) hint.hidden = source !== "virtual";
+    for (const keyboard of keyboardElements.keys()) keyboard.tabIndex = source === "virtual" ? 0 : -1;
     $("record-button").textContent = capturing ? "Detener grabación" : "Grabar";
     $("record-button").disabled = processing || (capturing && capture.mode !== "gemelo") ||
         (!capturing && source === "none");
@@ -575,6 +583,7 @@ function startCapture(mode, exercise = null) {
     updateMetronomeText();
     reportStatus(exercise ? "Escucha el compás de entrada." : "Grabando la interpretación…");
     updateControls();
+    focusVirtualKeyboard();
 }
 
 async function closeCapture(interrupted = false) {
@@ -866,11 +875,13 @@ bind("virtual-button", "click", async () => {
     wantsMIDI = false;
     $("port-field").hidden = true;
     setSource("virtual");
+    focusVirtualKeyboard();
     showNotice();
 });
 bind("keyboard-range", "change", event => {
     const full = event.target.value === "88";
     buildKeyboard($("twin-keys"), full ? 21 : 36, full ? 108 : 96);
+    focusVirtualKeyboard();
 });
 bind("demo-button", "click", async () => {
     if (playback?.mode === "demo") {

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Gemelo digital de piano y práctica guiada con MIDI.">
   <title>PracticeMate · Gemelo digital de piano</title>
-  <link rel="stylesheet" href="./styles.css?v=17">
-  <script type="module" src="./app.js?v=17"></script>
+  <link rel="stylesheet" href="./styles.css?v=18">
+  <script type="module" src="./app.js?v=18"></script>
 </head>
 <body>
   <header class="top">
@@ -51,8 +51,8 @@
             </select>
           </label>
         </div>
-        <div class="keyboard" id="twin-keys" aria-label="Teclas del gemelo"></div>
-        <p class="virtual-hint" hidden>Usa el ratón, o las teclas A S D F G H J K para tocar de Do a Do.</p>
+        <div class="keyboard" id="twin-keys" role="group" aria-label="Teclas del gemelo" aria-describedby="twin-key-help"></div>
+        <p class="virtual-hint" id="twin-key-help" hidden>Haz clic en el teclado virtual o enfócalo con Tab. Con A S D F G H J K puedes tocar de Do a Do.</p>
       </div>
       <section class="card twin-status" aria-labelledby="twin-status-heading">
         <h2 id="twin-status-heading">Estado del teclado</h2>
@@ -137,9 +137,9 @@
             </div>
             <button type="button" id="metronome-button">Activar metrónomo</button>
           </div>
-          <div class="keyboard" id="practice-keys" aria-label="Teclas durante la toma"></div>
+          <div class="keyboard" id="practice-keys" role="group" aria-label="Teclas durante la toma" aria-describedby="practice-key-help"></div>
           <p class="last-note">Última nota · —</p>
-          <p class="virtual-hint" hidden>Toca en el teclado virtual con el ratón, o usa A S D F G H J K.</p>
+          <p class="virtual-hint" id="practice-key-help" hidden>Haz clic en el teclado virtual o enfócalo con Tab. Con A S D F G H J K puedes tocar de Do a Do.</p>
         </div>
         <div class="actions section-actions">
           <button id="finish-recording" type="button" class="primary">Terminar de grabar</button>
