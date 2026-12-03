@@ -6,34 +6,34 @@ La suite verifica la captura simulada, el análisis, la recomendación y el hist
 
 | Prueba | Pasos y criterio de aceptación | Estado |
 | --- | --- | --- |
-| F1 · Entrada real y exportación | Enciende el PSR-E343 en modo piano, con transposición cero y sin acompañamiento. Conecta **USB TO HOST**, pulsa **Actualizar** y luego **Conectar**. Toca la primera y última tecla, un acorde y dos pulsaciones de distinta intensidad. Apunta los extremos MIDI observados. Graba, verifica la reproducción automática, guarda un archivo como `F1_PSR-E343.mid` y vuelve a abrirlo. | Modelo identificado por fotografía y por ficha de Yamaha. Recepción y prueba física sin registrar. |
-| F2 · Desconexión | En modo ejercicio, inicia una toma, toca y retira el USB. Comprueba que se limpian las teclas, aparece el aviso y la toma interrumpida queda fuera de las comparaciones. Reconecta y graba de nuevo. | Verificada con entrada simulada. Retirada del USB físico pendiente. |
+| F1 · Entrada real y exportación | Enciende el PSR-E343 en modo piano, con transposición cero y sin acompañamiento. Conecta **USB TO HOST** y pulsa **Conectar piano** en la web. Toca la primera y última tecla, un acorde y dos pulsaciones de distinta intensidad. Apunta los extremos MIDI observados en **Estado del teclado**. Graba, verifica la reproducción automática, guarda un archivo como `F1_PSR-E343.mid` y vuelve a abrirlo. | Modelo identificado por fotografía y por ficha de Yamaha. Grabación, exportación y reapertura comprobadas en la web con el teclado virtual. Falta registrar el recorrido con el PSR-E343. |
+| F2 · Desconexión | En **Gemelo**, inicia una toma, deja una tecla pulsada y retira el USB. Comprueba que se apagan las teclas, aparece el aviso y el resumen muestra **Interrumpida**. Reconecta y graba de nuevo. En modo ejercicio comprueba también que una toma interrumpida queda fuera de las comparaciones. | Limpieza, interrupción y reconexión comprobadas con MIDI simulado. Retirada del USB físico pendiente. |
 | F3 · Diagnóstico real | Graba y anota tomas del ejercicio de abajo. Ejecuta la métrica con una partición independiente. Enseña una recomendación, repite en las mismas condiciones y muestra el cambio por compás. | Diagnóstico y comparación verificados con entradas sintéticas. Tomas físicas anotadas pendientes. |
 | F4 · Segunda máquina | Copia o clona el repositorio en otro Windows con Python 3.12. Sigue el README en un entorno nuevo. Guarda la salida de la suite y comprueba la demo con audio. Si el Yamaha está disponible, repite F1. | Sin ejecutar en otra máquina. |
 
 ## Ejercicio de dos compases
 
-Carga [Ejercicio_de_validacion.mid](referencias_midi/Ejercicio_de_validacion.mid). En **Configurar ejercicio**, elige los compases 1 y 2 a **100 BPM**, un pulso por nota. Puedes pulsar **Escuchar fragmento** antes de grabar.
+Carga [Ejercicio_de_validacion.mid](tests/fixtures/Ejercicio_de_validacion.mid) desde **Cargar referencia MIDI** en la web. Elige los compases 1 y 2 a **100 BPM**, un pulso por nota. Puedes pulsar **Escuchar fragmento** antes de grabar.
 
 | Compás | Pulso 1 | Pulso 2 | Pulso 3 | Pulso 4 |
 | --- | --- | --- | --- | --- |
 | 1 | Do4 (60) | Re4 (62) | Mi4 (64) | Fa4 (65) |
 | 2 | Sol4 (67) | Fa4 (65) | Re4 (62) | Do4 (60) |
 
-Para la demostración, omite **Mi4 en compás 1, pulso 3**. Deja pasar ese pulso para mantener el ritmo. El resultado debería recomendar practicar el primer compás. Usa **Repetir con metrónomo** para conservar los dos compases y el tempo, vuelve a tocar el fragmento completo y comprueba si la incidencia figura como corregida. **Aplicar recomendación** cambia la selección al tramo recomendado. Si cambias el tramo, la próxima toma pertenece a otro grupo de comparación.
+Para la demostración, omite **Mi4 en compás 1, pulso 3**. Deja pasar ese pulso para mantener el ritmo. El resultado debería recomendar practicar el primer compás. Usa **Repetir con metrónomo** para conservar los dos compases y el tempo, vuelve a tocar el fragmento completo y comprueba si la incidencia figura como corregida. Si cambias el tramo para practicar únicamente el compás recomendado, la próxima toma pertenece a otro grupo de comparación.
 
 ## Calibración y validación del modelo
 
 1. Graba tomas de calibración y de validación con nombres distintos. Usa el mismo ejercicio y registra la configuración. Incluye al menos una toma correcta, una con una omisión conocida y una que toque otro fragmento para comprobar el rechazo. Separa las tomas antes de ajustar parámetros.
 2. Anota los errores observados por tipo, compás y nota MIDI antes de consultar los resultados de PracticeMate. Puedes apoyarte en una grabación independiente o anotar las omisiones y notas añadidas planificadas. Para anotar adelantos, retrasos o BPM, usa una referencia temporal externa. Omite ese dato si no tienes cómo medirlo.
-3. Compara, por ejemplo, 75, 100 y 125 ms en calibración cuando existan anotaciones temporales. Fija el valor antes de ejecutar la partición de validación. Anota el valor y qué resultado motivó la decisión. La aplicación usa 100 ms por defecto. Si la validación se ejecuta con otro umbral, decláralo junto al resultado.
+3. Compara, por ejemplo, 100, 150 y 175 ms en calibración cuando existan anotaciones temporales. Fija el valor antes de ejecutar la partición de validación. Anota el valor y qué resultado motivó la decisión. PracticeMate muestra avisos de ritmo cuando la desviación supera 175 ms. Declara el umbral que uses en el evaluador junto al resultado.
 4. Conserva los MIDI, el manifiesto y el JSON resultante junto a la revisión del código. Una tanda breve da evidencia técnica inicial. La hipótesis de mejora tras cinco sesiones necesita un seguimiento separado.
 
 Crea un manifiesto en tu carpeta de evidencias. Los nombres de archivo y las etiquetas de este ejemplo se sustituyen por los que resulten de la prueba física.
 
 ```json
 {
-  "reference": "../referencias_midi/Ejercicio_de_validacion.mid",
+  "reference": "../tests/fixtures/Ejercicio_de_validacion.mid",
   "first_measure": 1,
   "last_measure": 2,
   "tempo_bpm": 100,

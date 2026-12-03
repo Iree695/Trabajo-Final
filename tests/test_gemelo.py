@@ -23,7 +23,7 @@ from practice_mate.analysis import compare_performance
 from practice_mate.practice import PracticeTrainer
 
 
-REFERENCE = Path(__file__).resolve().parents[1] / "referencias_midi" / "Ejercicio_de_validacion.mid"
+REFERENCE = Path(__file__).resolve().parent / "fixtures" / "Ejercicio_de_validacion.mid"
 NOTES = (60, 62, 64, 65, 67, 65, 62, 60)
 
 

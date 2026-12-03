@@ -59,7 +59,7 @@ El grabador usa las marcas monotónicas de los mensajes de entrada y conserva no
 
 ## Usar el modo ejercicio
 
-1. Pulsa **Cargar referencia** y selecciona `Ejercicio_de_validacion.mid` u otro MIDI. Pulsa **Configurar ejercicio** y activa el fragmento y el tempo que quieras practicar. **Escuchar fragmento** reproduce la selección al tempo objetivo.
+1. Pulsa **Cargar referencia** y selecciona un MIDI. El [ejercicio de validación](tests/fixtures/Ejercicio_de_validacion.mid) está en `tests/fixtures/`. Pulsa **Configurar ejercicio** y activa el fragmento y el tempo que quieras practicar. **Escuchar fragmento** reproduce la selección al tempo objetivo.
 2. Con el Yamaha conectado, pulsa **Grabar**, toca los compases elegidos y pulsa **Detener grabación**. La última toma se reproduce automáticamente y el análisis se muestra en una ventana de resultados.
 3. Revisa los errores por compás y pulso, el tempo y la recomendación. **Aplicar recomendación** prepara el fragmento indicado. **Repetir con metrónomo** y **Repetir sin metrónomo** conservan el fragmento y el tempo para comparar los intentos. Pulsa **Grabar** para iniciar la repetición.
 4. **Salir del ejercicio** vuelve al modo libre. Las tomas de ejercicio y el historial se guardan en una base SQLite local. En Windows se crea `intentos.sqlite3` en la ruta de datos de PracticeMate dentro de `%LOCALAPPDATA%`.
