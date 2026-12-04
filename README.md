@@ -1,8 +1,10 @@
-# Gemelo digital de piano
+# PracticeMate y gemelo digital de piano
 
 La aplicación representa el **Yamaha PSR-E343**, con 61 teclas, conectado por USB/MIDI. La velocidad MIDI modula la intensidad del resaltado. Puedes grabar una interpretación, guardarla como archivo MIDI y reproducirla con sonido en el ordenador. Un selector permite ver un teclado completo de 88 teclas. La demo permite probar el modo libre sin instrumento.
 
-La [memoria del gemelo](ENTREGA_GEMELO.md) recoge el alcance, la arquitectura y el estado de las pruebas.
+En **PracticeMate** puedes practicar un fragmento, comparar la interpretación con una referencia MIDI y consultar qué corregir en el siguiente intento. Las dos partes se pueden abrir desde la misma aplicación web.
+
+Las memorias, los diagramas y las evidencias de las pruebas se adjuntan a la entrega académica de cada asignatura.
 
 ## Carpetas del proyecto
 
@@ -13,29 +15,37 @@ La [memoria del gemelo](ENTREGA_GEMELO.md) recoge el alcance, la arquitectura y 
 | [`practice_web/`](practice_web/) | Versión para navegador del Gemelo y PracticeMate. Reutiliza el análisis de Python y recibe el MIDI del ordenador que abre la web. |
 | [`referencias_midi/`](referencias_midi/) | Biblioteca de ejercicios MIDI que se pueden cargar desde ambas ventanas. |
 
-## Ejecutar en Windows
+## Arrancar la web en Windows
 
-Abre PowerShell y entra en la carpeta del proyecto:
-
-```powershell
-Set-Location -LiteralPath 'C:\00 UNIVERSIDAD - GISI\CURSOS\004\Trabajo Final'
-```
-
-El entorno `.venv` de esta carpeta ya está preparado. Para iniciar la aplicación:
-
-```powershell
-.\.venv\Scripts\python.exe -m piano_twin
-```
-
-En una copia nueva del proyecto, crea el entorno e instala las dependencias una vez. Usa Python 3.12 de 64 bits, la versión con la que se probó esta etapa.
+Instala Python 3.12 de 64 bits y comprueba con `python --version` que PowerShell ejecuta esa versión. Abre PowerShell en la carpeta del repositorio, donde se encuentra `requirements.txt`. En una copia nueva, prepara el entorno una sola vez.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Inicia el servidor desde esa misma carpeta.
+
+```powershell
+.\.venv\Scripts\python.exe -m practice_web.server
+```
+
+Deja la terminal abierta y entra en [http://localhost:8766/](http://localhost:8766/) en Chrome. Desde ahí puedes abrir **Gemelo** y **PracticeMate**.
+
+- Para probar con el Yamaha, conéctalo por USB al ordenador, pulsa **Conectar piano** y concede el permiso MIDI en el navegador.
+- Para probar sin instrumento, pulsa **Usar teclado virtual**. En **PracticeMate**, elige un ejercicio, pulsa **Empezar intento** y termina la grabación para ver el resultado.
+
+Pulsa **Ctrl+C** en la terminal para detener el servidor. [Guía de la versión web](practice_web/README.md)
+
+## Arrancar la aplicación de escritorio en Windows
+
+Utiliza el mismo entorno de Python preparado en la sección anterior.
+
+```powershell
 .\.venv\Scripts\python.exe -m piano_twin
 ```
 
-## Probar la demo y el Yamaha
+### Probar la demo y el Yamaha
 
 1. Pulsa **Iniciar demo**. La secuencia se oye por la salida de audio predeterminada del ordenador mientras se iluminan las teclas. Comprueba que se ven teclas blancas y negras, notas individuales y acordes. Pulsa **Detener demo** para volver al estado de espera.
 2. Si tu modelo dispone de **USB TO HOST**, conecta ese puerto al ordenador con un cable USB de datos y enciende el instrumento. Pulsa **Actualizar**, selecciona la entrada correspondiente al Yamaha y pulsa **Conectar**. [Guía de conexión de Yamaha](https://manual.yamaha.com/mi/common/computer/en/computer_en_rm_y0_04.htm)
@@ -48,7 +58,7 @@ Si el puerto no aparece, revisa el cable y prueba una conexión USB directa. Con
 .\.venv\Scripts\python.exe -c "from piano_twin.midi import MidiInput; print(MidiInput().names())"
 ```
 
-## Grabar y reproducir una sesión
+### Grabar y reproducir una sesión
 
 1. Conecta el Yamaha o pulsa **Iniciar demo**. Pulsa **Grabar** y deja que pasen algunas notas. Si usas el Yamaha, toca un acorde, deja una pausa y toca otra nota.
 2. Pulsa **Detener grabación**. Cuando la toma contiene notas, se reproduce automáticamente. Usa **Guardar MIDI** para conservar el archivo de la sesión.
@@ -57,7 +67,7 @@ Si el puerto no aparece, revisa el cable y prueba una conexión USB directa. Con
 
 El grabador usa las marcas monotónicas de los mensajes de entrada y conserva notas, velocidades, canales y controles MIDI recibidos. Si se corta la conexión o se detiene la grabación con teclas pulsadas, la toma se cierra con los eventos de liberación necesarios. Guarda cada toma con un nombre distinto para conservar varias sesiones. La aplicación abre archivos MIDI de tipo 0 y 1 con tiempos definidos en pulsos.
 
-## Usar el modo ejercicio
+### Usar el modo ejercicio
 
 1. Pulsa **Cargar referencia** y selecciona un MIDI. El [ejercicio de validación](tests/fixtures/Ejercicio_de_validacion.mid) está en `tests/fixtures/`. Pulsa **Configurar ejercicio** y activa el fragmento y el tempo que quieras practicar. **Escuchar fragmento** reproduce la selección al tempo objetivo.
 2. Con el Yamaha conectado, pulsa **Grabar**, toca los compases elegidos y pulsa **Detener grabación**. La última toma se reproduce automáticamente y el análisis se muestra en una ventana de resultados.
@@ -70,4 +80,4 @@ El grabador usa las marcas monotónicas de los mensajes de entrada y conserva no
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-El [protocolo de validación](VALIDACION_GEMELO.md) contiene el ejercicio, la prueba del PSR-E343, los comandos para medir el modelo y el guion de la demostración.
+El MIDI de validación se conserva en `tests/fixtures/Ejercicio_de_validacion.mid`.
