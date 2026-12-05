@@ -1,0 +1,17 @@
+name: practicemate
+
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:8768:8768"
+    volumes:
+      - history:/app/practice_web/.local-data
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8768/api/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  history:

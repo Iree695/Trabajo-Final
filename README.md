@@ -44,6 +44,20 @@ Pulsa **Ctrl+C** en la terminal para detener el servidor. Puedes comprobar que l
 - **Metrónomo.** Antes de grabar suena un compás de entrada. Marca **Al escuchar y durante la toma** para oír el metrónomo al reproducir la referencia y al grabar. Sigue el compás del MIDI, acentúa el primer pulso y usa el tempo objetivo.
 - **Resultados.** Puedes tocar una parte de la referencia. Si el sistema reconoce una pista MIDI o una secuencia suficientemente larga de la obra, muestra **Parte reconocida** y evalúa las notas y el ritmo de esa interpretación. Para medir el progreso se comparan tomas con el mismo fragmento, tempo y conjunto de notas de referencia evaluadas.
 
+## Arrancar la web con Docker Compose
+
+Con Docker Desktop abierto y el motor de contenedores Linux activo, ejecuta desde la raíz del repositorio:
+
+```powershell
+docker compose up --build --wait
+```
+
+Abre [PracticeMate y el Gemelo en localhost](http://localhost:8768/). El puerto `8768` se publica solo en el propio ordenador y permite usar el contenedor mientras el servidor de Python ocupa el `8766`. La [API de estado](http://localhost:8768/api/health) confirma que el servicio responde.
+
+El navegador recibe las notas del Yamaha conectado al ordenador por USB. Pulsa **Conectar piano** y concede el permiso MIDI. La detección automática de desconexión dentro de este modo depende de los avisos MIDI del navegador. La ejecución local de Python permite cotejar además la lista de dispositivos MIDI del ordenador.
+
+El volumen `history` conserva los intentos guardados por el contenedor entre arranques. Para parar el servicio y conservar ese historial, ejecuta `docker compose down`. La primera construcción descarga las dependencias de Python.
+
 ## Arrancar la aplicación de escritorio en Windows
 
 Utiliza el mismo entorno de Python preparado en la sección anterior.

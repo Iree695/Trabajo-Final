@@ -1,0 +1,12 @@
+**
+!requirements-web.txt
+!piano_twin/
+!piano_twin/**
+!practice_mate/
+!practice_mate/**
+!practice_web/
+!practice_web/*.py
+!practice_web/dist/
+!practice_web/dist/**
+**/__pycache__/
+**/*.py[cod]

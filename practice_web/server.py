@@ -23,9 +23,11 @@ MAX_MIDI = 2 * 1024 * 1024
 
 
 class LocalServer(ThreadingHTTPServer):
-    def __init__(self, port: int, data_dir: Path = DATA):
+    def __init__(self, port: int, data_dir: Path = DATA, *, container: bool = False):
         self.data_dir = data_dir
-        super().__init__(("127.0.0.1", port), LocalHandler)
+        self.container = container
+        address = "0.0.0.0" if container else "127.0.0.1"
+        super().__init__((address, port), LocalHandler)
 
 
 class LocalHandler(SimpleHTTPRequestHandler):
@@ -56,6 +58,8 @@ class LocalHandler(SimpleHTTPRequestHandler):
         if path == "/api/health":
             return self._json({"status": "ok", "engine": "python-local"})
         if path == "/api/midi-inputs":
+            if self.server.container:
+                return self._json({"inputs": None})
             try:
                 names = MidiInput().names()
             except MIDI_ERRORS:
@@ -116,8 +120,10 @@ class LocalHandler(SimpleHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--container", action="store_true",
+                        help="Escucha en el contenedor. Publica el puerto solo en localhost.")
     args = parser.parse_args()
-    with LocalServer(args.port) as server:
+    with LocalServer(args.port, container=args.container) as server:
         print(f"PracticeMate · http://localhost:{server.server_port}/", flush=True)
         print(f"API · http://localhost:{server.server_port}/api/health", flush=True)
         try:
