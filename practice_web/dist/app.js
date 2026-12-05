@@ -18,6 +18,7 @@ let engine;
 let localAPI;
 let midiAccess;
 let midiPort;
+let midiPortMonitor;
 let wantsMIDI = false;
 let view = "gemelo";
 let source = "none";
@@ -336,13 +337,19 @@ function updateControls() {
     $("listen-result").textContent = playing && playback.mode === "take" ? "Detener escucha" : "Escuchar toma";
 }
 
+function closeMIDIPort() {
+    if (!midiPort) return;
+    const port = midiPort;
+    midiPort = null;
+    clearInterval(midiPortMonitor);
+    port.onmidimessage = null;
+    port.onstatechange = null;
+    port.close().catch(() => {});
+}
+
 function setSource(next) {
     if (source !== next && !playback) audio.silence();
-    if (next !== "midi" && midiPort) {
-        midiPort.onmidimessage = null;
-        midiPort.close().catch(() => {});
-        midiPort = null;
-    }
+    if (next !== "midi") closeMIDIPort();
     source = next;
     pressed.clear();
     pedals.clear();
@@ -354,17 +361,21 @@ function setSource(next) {
     updateControls();
 }
 
-function refreshMIDIPorts() {
+function refreshMIDIPorts(event) {
     if (!midiAccess || !wantsMIDI) return;
-    const inputs = [...midiAccess.inputs.values()].filter(input => input.state === "connected");
+    const changedPort = event?.port;
+    const disconnectedID = changedPort?.type === "input" && changedPort.state === "disconnected" ?
+        changedPort.id : null;
+    const inputs = [...midiAccess.inputs.values()].filter(input =>
+        input.state === "connected" && input.id !== disconnectedID);
     const selector = $("port-select");
     selector.replaceChildren(...inputs.map(input => new Option(input.name || "Dispositivo MIDI", input.id)));
     $("port-field").hidden = inputs.length === 0;
-    if (midiPort && inputs.some(input => input.id === midiPort.id)) {
+    if (midiPort?.state === "connected" && inputs.some(input => input.id === midiPort.id)) {
         selector.value = midiPort.id;
         return;
     }
-    if (midiPort && capture) closeCapture(true);
+    if (midiPort && capture?.source === "midi") closeCapture(true);
     if (midiPort) setSource("none");
     if (inputs.length) {
         connectPort(inputs[0].id);
@@ -375,15 +386,18 @@ function refreshMIDIPorts() {
 
 function connectPort(id) {
     const input = midiAccess?.inputs.get(id);
-    if (!input || input.state !== "connected") return;
-    if (midiPort && midiPort !== input) {
-        midiPort.onmidimessage = null;
-        midiPort.close().catch(() => {});
-    }
+    if (!input || input.state !== "connected" || midiPort === input) return;
+    closeMIDIPort();
     stopPlayback();
     midiPort = input;
     setSource("midi");
     midiPort.onmidimessage = event => receive(event.data, event.timeStamp);
+    midiPort.onstatechange = refreshMIDIPorts;
+    midiPortMonitor = setInterval(() => {
+        if (input.state !== "connected" || midiAccess.inputs.get(input.id)?.state !== "connected") {
+            refreshMIDIPorts();
+        }
+    }, 1000);
     $("port-select").value = id;
     showNotice();
 }
@@ -620,7 +634,7 @@ async function closeCapture(interrupted = false) {
     }
     const elapsed = performance.now() - finished.start;
     if (playback?.mode === "demo") stopPlayback();
-    const events = finished.events.toSorted((left, right) => left[0] - right[0]);
+    const events = finished.events.sort((left, right) => left[0] - right[0]);
     const duration = Math.max(elapsed, events.at(-1)?.[0] ?? 0);
     for (const note of pressed.values()) events.push([duration, [0x80 | (note[0] & 15), note[1], 0]]);
     for (const channel of pedals) events.push([duration, [0xb0 | channel, 64, 0]]);
@@ -922,9 +936,12 @@ bind("demo-button", "click", async () => {
     showNotice();
 });
 bind("record-button", "click", async () => {
+    if (capture) {
+        await closeCapture();
+        return;
+    }
     await audio.activate();
-    if (capture) await closeCapture();
-    else startCapture("gemelo");
+    startCapture("gemelo");
 });
 bind("play-button", "click", togglePlayback);
 bind("listen-result", "click", togglePlayback);

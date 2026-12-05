@@ -191,6 +191,8 @@ class WindowTests(unittest.TestCase):
 
     def test_interrupted_capture_archived_but_not_compared(self):
         self._finish_attempt(synthetic_take(), interrupted=True)
+        self.assertIn("Grabación interrumpida", self.window.take_status.text())
+        self.assertTrue(self.window.save_button.isEnabled())
         self.assertIn("interrumpió", self.window.feedback.notice)
         self.assertFalse(self.window.result_dialog.apply_button.isEnabled())
         with closing(sqlite3.connect(self.window.trainer.history_path)) as db:

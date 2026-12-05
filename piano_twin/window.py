@@ -199,7 +199,7 @@ class MainWindow(QWidget):
         self.result_button.clicked.connect(self.show_exercise_result)
         self.session.keys_changed.connect(self.keyboard.set_velocities)
         self.session.event_received.connect(self.show_note)
-        self.session.recording_finished.connect(self.on_recording_finished)
+        self.session.recording_captured.connect(self.on_recording_finished)
         self.session.recording_captured.connect(self.on_exercise_capture)
         self.session.playback_finished.connect(self.on_playback_finished)
         self.session.playback.audio_unavailable.connect(self.update_controls)
@@ -302,10 +302,15 @@ class MainWindow(QWidget):
             self.show_metronome_warning()
 
     @Slot(object)
-    def on_recording_finished(self, midi):
-        if midi is not None:
-            self.take = midi
+    def on_recording_finished(self, capture: RecordingCapture):
+        if capture.midi is not None:
+            self.take = capture.midi
             self.unsaved_take = True
+        if capture.interrupted:
+            self.take_status.setText("Grabación interrumpida. Puedes reproducirla o guardarla como MIDI."
+                                     if capture.midi is not None
+                                     else "Grabación interrumpida. No se registraron eventos MIDI.")
+        elif capture.midi is not None:
             self.take_status.setText("Toma grabada. Puedes reproducirla o guardarla como MIDI.")
         else:
             self.take_status.setText("La grabación terminó sin eventos MIDI.")
