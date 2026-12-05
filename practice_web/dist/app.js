@@ -19,6 +19,7 @@ let localAPI;
 let midiAccess;
 let midiPort;
 let midiPortMonitor;
+let unavailableMIDIPort;
 let wantsMIDI = false;
 let view = "gemelo";
 let source = "none";
@@ -72,6 +73,26 @@ function detectLocalAPI() {
         .then(status => status?.engine === "python-local")
         .catch(() => false);
     return localAPI;
+}
+
+async function localMIDIInputs() {
+    if (!await detectLocalAPI()) return null;
+    try {
+        const response = await fetch("./api/midi-inputs", { signal: AbortSignal.timeout(2000) });
+        if (!response.ok) return null;
+        const { inputs } = await response.json();
+        return Array.isArray(inputs) ? inputs : null;
+    } catch {
+        return null;
+    }
+}
+
+function includesMIDIInput(inputs, port) {
+    const name = port.name?.trim().toLowerCase();
+    return Boolean(name && inputs.some(input => {
+        const listed = input.trim().toLowerCase();
+        return listed === name || listed.replace(/\s+\d+$/, "") === name;
+    }));
 }
 
 function encodeBytes(buffer) {
@@ -317,7 +338,7 @@ function updateControls() {
         "Toca en pantalla o con el teclado del ordenador." :
         "Conecta tu teclado por USB o utiliza el teclado virtual.";
     $("connect-button").textContent = connected ? "Desconectar piano" : "Conectar piano";
-    $("connect-button").disabled = capturing || processing;
+    $("connect-button").disabled = processing || (capturing && !connected);
     $("virtual-button").disabled = capturing || processing;
     $("port-select").disabled = capturing || processing;
     for (const hint of document.querySelectorAll(".virtual-hint")) hint.hidden = source !== "virtual";
@@ -342,6 +363,7 @@ function closeMIDIPort() {
     const port = midiPort;
     midiPort = null;
     clearInterval(midiPortMonitor);
+    midiPortMonitor = null;
     port.onmidimessage = null;
     port.onstatechange = null;
     port.close().catch(() => {});
@@ -359,6 +381,14 @@ function setSource(next) {
     $("twin-event-time").textContent = "—";
     paintKeys();
     updateControls();
+}
+
+function disconnectMIDI(message = "") {
+    wantsMIDI = false;
+    if (capture?.source === "midi") closeCapture(true);
+    $("port-field").hidden = true;
+    setSource("none");
+    showNotice(message);
 }
 
 function refreshMIDIPorts(event) {
@@ -393,20 +423,42 @@ function connectPort(id) {
     setSource("midi");
     midiPort.onmidimessage = event => receive(event.data, event.timeStamp);
     midiPort.onstatechange = refreshMIDIPorts;
-    midiPortMonitor = setInterval(() => {
-        if (input.state !== "connected" || midiAccess.inputs.get(input.id)?.state !== "connected") {
-            refreshMIDIPorts();
-        }
-    }, 1000);
+    monitorMIDIPort(input);
     $("port-select").value = id;
     showNotice();
 }
 
+function monitorMIDIPort(input) {
+    let checking = false;
+    let observedLocally = false;
+    let misses = 0;
+    async function check() {
+        if (input.state !== "connected" || midiAccess.inputs.get(input.id)?.state !== "connected") {
+            refreshMIDIPorts();
+            return;
+        }
+        if (checking) return;
+        checking = true;
+        const available = await localMIDIInputs();
+        checking = false;
+        if (midiPortMonitor !== timer) return;
+        const seen = available && includesMIDIInput(available, input);
+        observedLocally ||= Boolean(seen);
+        // A failed query or a single missing snapshot is not a disconnect.
+        misses = available && !seen ? misses + 1 : 0;
+        if (observedLocally && misses >= 2) {
+            unavailableMIDIPort = input.id;
+            disconnectMIDI("El piano MIDI se desconectó. Reconéctalo y pulsa Conectar piano.");
+        }
+    }
+    const timer = setInterval(check, 1000);
+    midiPortMonitor = timer;
+    check();
+}
+
 async function connectMIDI() {
     if (source === "midi") {
-        wantsMIDI = false;
-        $("port-field").hidden = true;
-        setSource("none");
+        disconnectMIDI(capture ? "Grabación interrumpida al desconectar el piano." : "");
         return;
     }
     if (typeof navigator.requestMIDIAccess !== "function") {
@@ -414,8 +466,17 @@ async function connectMIDI() {
         return;
     }
     try {
-        wantsMIDI = true;
         midiAccess = await navigator.requestMIDIAccess();
+        const missing = midiAccess.inputs.get(unavailableMIDIPort);
+        if (missing?.state === "connected") {
+            const available = await localMIDIInputs();
+            if (available && !includesMIDIInput(available, missing)) {
+                showNotice("El piano sigue desconectado. Comprueba el cable y vuelve a pulsar Conectar piano.");
+                return;
+            }
+        }
+        unavailableMIDIPort = undefined;
+        wantsMIDI = true;
         midiAccess.onstatechange = refreshMIDIPorts;
         refreshMIDIPorts();
     } catch {

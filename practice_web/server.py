@@ -10,6 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
+from piano_twin.midi import MIDI_ERRORS, MidiInput
+
 from .web_engine import run_request
 
 
@@ -53,6 +55,13 @@ class LocalHandler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/health":
             return self._json({"status": "ok", "engine": "python-local"})
+        if path == "/api/midi-inputs":
+            try:
+                names = MidiInput().names()
+            except MIDI_ERRORS:
+                return self._json({"error": "No se pudieron consultar las entradas MIDI del equipo."},
+                                  HTTPStatus.SERVICE_UNAVAILABLE)
+            return self._json({"inputs": names})
         if path.startswith("/api/"):
             return self._json({"error": "Ruta de API desconocida."}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
