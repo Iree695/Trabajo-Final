@@ -35,7 +35,14 @@ Deja la terminal abierta y entra en [http://localhost:8766/](http://localhost:87
 - Para probar con el Yamaha, conéctalo por USB al ordenador, pulsa **Conectar piano** y concede el permiso MIDI en el navegador.
 - Para probar sin instrumento, pulsa **Usar teclado virtual**. En **PracticeMate**, elige un ejercicio, pulsa **Empezar intento** y termina la grabación para ver el resultado.
 
-Pulsa **Ctrl+C** en la terminal para detener el servidor. [Guía de la versión web](practice_web/README.md)
+Pulsa **Ctrl+C** en la terminal para detener el servidor. Puedes comprobar que la API responde en [localhost:8766/api/health](http://localhost:8766/api/health).
+
+### Usar el Gemelo y PracticeMate en el navegador
+
+- **Gemelo.** Puedes tocar, grabar, reproducir y exportar tomas MIDI. Si usas el teclado del ordenador, las teclas blancas son **A S D F G H J K** y las negras son **W E T Y U**. Pulsa **Z** para bajar una octava o **X** para subirla. Mantén varias letras pulsadas para tocar un acorde. También puedes tocar con el ratón.
+- **PracticeMate.** En **Ejercicio** puedes elegir un MIDI de `referencias_midi/` o cargar una referencia propia. Selecciona los compases y el tempo, escucha el fragmento y graba el intento. **Nueva sesión de práctica** inicia un historial separado en el mismo navegador.
+- **Metrónomo.** Antes de grabar suena un compás de entrada. Marca **Al escuchar y durante la toma** para oír el metrónomo al reproducir la referencia y al grabar. Sigue el compás del MIDI, acentúa el primer pulso y usa el tempo objetivo.
+- **Resultados.** Puedes tocar una parte de la referencia. Si el sistema reconoce una pista MIDI o una secuencia suficientemente larga de la obra, muestra **Parte reconocida** y evalúa las notas y el ritmo de esa interpretación. Para medir el progreso se comparan tomas con el mismo fragmento, tempo y conjunto de notas de referencia evaluadas.
 
 ## Arrancar la aplicación de escritorio en Windows
 
@@ -81,3 +88,19 @@ El grabador usa las marcas monotónicas de los mensajes de entrada y conserva no
 ```
 
 El MIDI de validación se conserva en `tests/fixtures/Ejercicio_de_validacion.mid`.
+
+## Mantenimiento y despliegue de la web
+
+Desde la raíz del proyecto, vuelve a generar los archivos de la web si cambian las referencias MIDI o el motor de análisis. Después, recarga la página.
+
+```powershell
+.\.venv\Scripts\python.exe -m practice_web.build_engine
+```
+
+`practice_web/dist/` contiene la interfaz, el audio del navegador y las copias de las referencias MIDI del selector. En local, el navegador envía las operaciones MIDI a `POST /api/midi` y el servidor Python guarda los historiales en `practice_web/.local-data/history/`.
+
+### Publicación opcional con HTTPS
+
+Para desplegar la web con GitHub Pages, copia el contenido de `practice_web/dist/`, incluido `.nojekyll`, a la raíz de un repositorio público independiente para la web. En **Settings → Pages**, elige **Deploy from a branch** y selecciona la rama publicada y la carpeta **/(root)**. La página de configuración muestra el enlace público al terminar el despliegue. [Crear un sitio de GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site) · [HTTPS en GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https)
+
+En ese modo, un Web Worker carga Pyodide 0.27.7 desde su CDN y ejecuta el motor de análisis en el navegador. `engine.zip` incluye Mido y los módulos de lectura MIDI, análisis e historial del repositorio. El historial se guarda en IndexedDB si el navegador permite el almacenamiento. Los archivos que abras como referencia o toma se leen en la sesión del navegador. Las memorias, las fichas de observación y las tomas personales quedan fuera de `dist/`. [Documentación de Pyodide](https://pyodide.org/en/0.27.7/usage/downloading-and-deploying.html)
